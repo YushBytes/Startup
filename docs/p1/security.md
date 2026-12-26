@@ -48,6 +48,7 @@ Counted in PostgreSQL, so all API processes share them. The answer is 429 with `
 | Sign-ins to one account from one network | 10 failures in an hour |
 | Sign-ins to one account from all new devices together | 40 an hour |
 | Sign-ins to one account from a known device | 10 failures in 15 minutes |
+| New projects, and invitations, per developer | 30 and 50 a day |
 | One-time codes, per person | 10 failures in a day. Recovery codes still work |
 
 ### Nobody can lock someone else out
@@ -104,6 +105,7 @@ role. Being staff gives no rights beyond this table.
 | Own account, notifications, reports, privacy requests | Yes | Yes | Yes | Yes |
 | Someone else's account | No | No | No | Only the actions below |
 | Developer profile | Can create one | Own | Own | Own |
+| Projects | No | Own, and those they [work on](projects.md) | Same, with a profile | Same, with a profile |
 | Moderation cases and appeals, never about themselves | No | No | Yes | Yes |
 | Suspend a person, never themselves | No | No | No | Yes |
 | Roles, developer verification and lost second factors, never their own | No | No | No | Yes |
@@ -112,7 +114,7 @@ role. Being staff gives no rights beyond this table.
 | Caller | May use |
 | --- | --- |
 | AI service key | Nothing yet |
-| Artifact service key | GitHub tokens of active accounts |
+| Artifact service key | GitHub tokens of active accounts, and project access checks together with the person's own token |
 
 | Status | Can do |
 | --- | --- |
@@ -266,5 +268,4 @@ Until then: place a legal hold on serious cases before the person deletes the ac
 ## Needs a decision from the founders or counsel
 
 - The proposal above.
-
 - How long the audit log and emptied accounts are kept.

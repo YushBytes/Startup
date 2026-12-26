@@ -4,7 +4,8 @@ A marketplace where developers publish software and customers find, assess, buy 
 
 Four people own four parts of one platform. This repository currently holds two of them:
 
-- **Person 1**: accounts, sign-in and roles ([accounts and access](docs/p1/security.md)). Projects and orders come later.
+- **Person 1**: accounts, sign-in and roles ([accounts and access](docs/p1/security.md)), developer
+  profiles, projects and teams ([projects](docs/p1/projects.md)). Publishing and orders come later.
 - **Person 4**: infrastructure, events, search, analytics, moderation operations, observability and governance
   ([handover](docs/p4/handover.md)).
 

@@ -3,7 +3,7 @@ name = "startup"
 version = "0.1.0"
 description = "Software marketplace platform (workspace root)"
 requires-python = ">=3.13"
-dependencies = ["alembic>=1.14", "common-utils", "event-contracts", "platform-ops"]
+dependencies = ["alembic>=1.14", "common-utils", "core-api", "event-contracts", "platform-ops"]
 
 [dependency-groups]
 dev = [
@@ -23,6 +23,7 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 common-utils = { workspace = true }
+core-api = { workspace = true }
 event-contracts = { workspace = true }
 platform-ops = { workspace = true }
 
@@ -42,7 +43,7 @@ select = ["E", "F", "W", "I", "UP", "B", "S", "SIM", "RUF", "T20", "DTZ"]
 
 [tool.mypy]
 strict = true
-packages = ["event_contracts", "common_utils", "platform_ops"]
+packages = ["event_contracts", "common_utils", "core_api", "platform_ops"]
 
 [tool.pytest.ini_options]
 norecursedirs = ["tests/load"]

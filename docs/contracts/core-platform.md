@@ -39,8 +39,7 @@ audit.record(
 )
 ```
 
-The [HTTP routes](http.md) run as their own service: `platform_ops.app:create_app`. To serve them from the core API
-instead, call `platform_ops.api.mount(app, Context(engine, core, pseudonym))`, with `pseudonym` from
+The [HTTP routes](http.md) run inside the core API: `core_api.app:create_app`. It calls `platform_ops.api.mount(app, Context(engine, core, pseudonym))`, with `pseudonym` from
 `platform_ops.app.pseudonymizer(settings)`.
 
 ## Embeddings (Person 2)

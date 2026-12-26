@@ -17,6 +17,8 @@ docker compose up -d --wait postgres
 uv run alembic upgrade head
 ```
 
+Run the API with `uv run uvicorn core_api.app:create_app --factory --reload`, then open http://127.0.0.1:8000/docs.
+
 To run the whole system in containers, with the API, worker, Prometheus and Grafana:
 
 ```bash
@@ -37,6 +39,7 @@ Tests create and drop their own `startup_test_*` databases. They do not touch yo
 | --- | --- |
 | `packages/event-contracts` | Event envelope and catalogue ([contract](docs/contracts/events.md)) |
 | `packages/common-utils` | Settings, database, logging, tracing and HTTP conventions |
+| `packages/core-api` | Person 1's API: the process that serves every route |
 | `packages/platform-ops` | Events worker, search, moderation, notifications, analytics, governance |
 | `infrastructure`, `scripts` | Image, monitoring, backups |
 | `migrations` | One Alembic history for the whole platform |

@@ -84,7 +84,10 @@ def open_submission(session: Session, project_id: UUID) -> Submission | None:
 
 
 def _holding(session: Session, project_id: UUID) -> Restriction | None:
-    query = select(Restriction).where(Restriction.project_id == project_id, Restriction.holds)
+    """The oldest suspension in force. A request for changes is no suspension: what it left behind comes back after."""
+    query = select(Restriction).where(
+        Restriction.project_id == project_id, Restriction.holds, Restriction.action == "suspend_project"
+    )
     return session.scalars(query.order_by(Restriction.created_at).limit(1)).first()
 
 

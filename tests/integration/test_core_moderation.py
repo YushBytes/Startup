@@ -327,7 +327,14 @@ def test_project_decisions_are_carried_out_then_announced_and_reversed(world: Wo
         assert world.client.get("/api/v1/catalogue/invoice-kit").status_code == 200
 
 
-def test_a_project_stays_down_until_every_reason_is_lifted(world: World, db: Engine) -> None:
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        (["changes", "first", "later"], ["suspended", "suspended", "published"]),
+        (["later", "first", "changes"], ["suspended", "changes_requested", "published"]),
+    ],
+)
+def test_a_project_stays_down_until_every_reason_is_lifted(world: World, order: list[str], expected: list[str]) -> None:
     mod, second = world.person("mod", "moderator"), world.person("second", "administrator")
     asha = world.person("asha", developer=True)
     project_id = world.live(asha, mod)
@@ -338,11 +345,11 @@ def test_a_project_stays_down_until_every_reason_is_lifted(world: World, db: Eng
     later = decide_project(world, mod, project_id, "suspend_project")
     world.work()
     seen = []
-    for decision in (changes, first, later):  # the reversal of `changes` counts once the suspensions end
-        overturn(asha, second, decision)
+    for decision in order:
+        overturn(asha, second, {"changes": changes, "first": first, "later": later}[decision])
         world.work()
         seen.append(project_status(asha, project_id))
-    assert seen == ["suspended", "suspended", "published"]
+    assert seen == expected
 
 
 def test_forged_and_repeated_project_events(world: World, db: Engine) -> None:

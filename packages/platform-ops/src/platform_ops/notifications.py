@@ -98,6 +98,15 @@ def compose(session: Session, core: CorePlatform, event: EventEnvelope) -> tuple
                 return None
             subject, body = _PROJECT_STATUS[status.to_status]
             return [status.owner_id], Message("projects", subject, body, f"/projects/{status.project_id}")
+        case "project.invitation_created":
+            invited = parse_payload(event, p.ProjectInvitation)
+            message = Message(
+                "projects",
+                "You were invited to a project",
+                "A developer asked you to work on their project. See who it is before you accept or decline.",
+                "/invitations",
+            )
+            return [invited.user_id], message
         case "release.published":
             release = parse_payload(event, p.ReleasePublished)
             message = Message(
@@ -184,6 +193,7 @@ def notify(session: Session, core: CorePlatform, event: EventEnvelope) -> None:
 def notifier(core: CorePlatform) -> Consumer:
     types = frozenset(
         {
+            "project.invitation_created",
             "project.status_changed",
             "release.published",
             "order.paid",

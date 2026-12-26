@@ -22,6 +22,8 @@ class Action(StrEnum):
     ACCOUNT_EMAIL_CHANGED = "account.email_changed"
     ACCOUNT_MFA_CHANGED = "account.mfa_changed"
     ACCOUNT_GITHUB_CHANGED = "account.github_changed"
+    DEVELOPER_VERIFICATION_CHANGED = "developer.verification_changed"
+    PROJECT_TEAM_CHANGED = "project.team_changed"
     PROJECT_DECIDED = "project.decided"
     PAYOUT_CHANGED = "payout.changed"
     ACCESS_REVOKED = "access.revoked"

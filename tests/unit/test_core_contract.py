@@ -72,6 +72,7 @@ def test_production_starts_with_safe_settings() -> None:
         ({"forwarded_allow_ips": "*"}, "forwarded_allow_ips"),
         ({"cors_origins": ["http://startup.example"]}, "https"),
         ({"github_client_id": "only-one-of-three"}, "github_client_id"),
+        ({"payment_provider": "local"}, "test double"),
     ],
 )
 def test_production_refuses_unsafe_settings(change: dict[str, Any], named: str) -> None:

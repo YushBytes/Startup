@@ -40,6 +40,13 @@ class CoreSettings(PlatformSettings):
     offer_currencies: frozenset[Literal["USD", "EUR", "GBP", "INR"]] = frozenset({"USD", "EUR", "INR"})
     hosted_offers: bool = Field(default=False, description="Allow hosted offers to be published. Not integrated yet")
 
+    # "local" is a test double that moves no money. A real provider needs an adapter, see docs/p1/orders.md.
+    payment_provider: Literal["none", "local"] = "none"
+    commission_bps: int | None = Field(
+        default=None, ge=0, le=5000, description="Our share in hundredths of a percent. Unset: nothing can be sold"
+    )
+    checkout_minutes: int = Field(default=60, ge=10, le=1440, description="How long a buyer can pay an order")
+
     github_client_id: str | None = None
     github_client_secret: SecretStr | None = None
     token_encryption_key: SecretStr | None = Field(default=None, description="Fernet key for stored GitHub tokens")
@@ -81,6 +88,8 @@ class CoreSettings(PlatformSettings):
             if not re.fullmatch(r"https?://[^/*\s]+", origin):
                 raise ValueError("cors_origins must be exact origins, like https://startup.example")
         if self.is_shared:
+            if self.payment_provider == "local":
+                raise ValueError(f"payment_provider local is a test double and cannot run in {self.app_env}")
             if any(not origin.startswith("https://") for origin in self.cors_origins):
                 raise ValueError(f"cors_origins must use https in {self.app_env}")
             keys = {self.ai_service_key.get_secret_value(), self.artifacts_service_key.get_secret_value()}

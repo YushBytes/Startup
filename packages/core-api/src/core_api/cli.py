@@ -2,14 +2,18 @@
 
 import argparse
 import sys
+from datetime import UTC, datetime
+from uuid import UUID
 
+import httpx2
 from common_utils.db import make_engine
 from common_utils.web import ProblemError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core_api import accounts
-from core_api.models import User
+from core_api.models import Order, User
+from core_api.payments import SIGNATURE_HEADER, LocalProvider, PaymentProvider, load
 from core_api.settings import get_settings
 
 
@@ -25,13 +29,35 @@ def _parser() -> argparse.ArgumentParser:
     reset.add_argument("email")
     reset.add_argument("--operator", required=True, help="who is running this")
     reset.add_argument("--reason", required=True)
+    pay = commands.add_parser("local-payment", help="pay an order with the test double, against a running local API")
+    pay.add_argument("order_id", type=UUID)
+    pay.add_argument("--failed", action="store_true", help="the payment fails")
+    pay.add_argument("--api", default="http://127.0.0.1:8000")
     return parser
+
+
+def _local_payment(session: Session, provider: PaymentProvider | None, args: argparse.Namespace) -> None:
+    order = session.get(Order, args.order_id)
+    if not isinstance(provider, LocalProvider) or order is None:
+        sys.exit("this needs PAYMENT_PROVIDER=local and an existing order")
+    kind = "payment.failed" if args.failed else "payment.succeeded"
+    notice = provider.notice(kind, order.order_id, order.total_minor, order.currency, datetime.now(UTC))
+    body = notice.model_dump_json().encode()
+    reply = httpx2.post(
+        f"{args.api}/api/v1/payments/local/webhook", content=body, headers={SIGNATURE_HEADER: provider.sign(body)}
+    )
+    if reply.status_code != 204:
+        sys.exit(f"the API answered {reply.status_code}: {reply.text}")
 
 
 def main(argv: list[str] | None = None) -> None:
     args = _parser().parse_args(argv)
     settings = get_settings()
     engine = make_engine(settings.database_url.get_secret_value())
+    if args.command == "local-payment":
+        with Session(engine) as session:
+            _local_payment(session, load(settings), args)
+        return
     with Session(engine) as session, session.begin():
         user_id = session.scalar(select(User.user_id).where(User.email == args.email.lower()))
         if user_id is None:

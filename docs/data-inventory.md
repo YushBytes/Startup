@@ -39,6 +39,10 @@ counsel**, along with the points at the end. A test fails if a table is missing 
 | `releases` | Public once published | Versions: label, notes, file, declared systems and licences | Notes as long as the project's text. The row is not deleted, because customers keep what they bought |
 | `offers` | Public once active | Prices and licence terms | Text as long as the project's text. The row is not deleted |
 | `project_restrictions` | Confidential | Which moderation decision took a project or version down; IDs and states only | Not deleted, like `moderation_decisions` |
+| `orders` | Confidential | Buyer, status, total, the provider's references; no card details | Not deleted: business records. The buyer's ID leads to an empty account after erasure |
+| `order_items` | Confidential | What was bought, from whom, and the terms at that moment | Not deleted, and cannot be changed |
+| `payment_events` | Confidential | IDs, amount and outcome of each message from the provider; not the message itself | Not deleted |
+| `seller_ledger` | Confidential | What sellers are owed, and the commission | Not deleted, and cannot be changed |
 | `analysis_runs` | Internal | Which AI run read which version of a project | As long as the project's text |
 | `proposals` | Confidential | Text suggested by AI, its evidence, and who accepted it | As long as the project's text |
 | `clarification_questions` | Confidential | Questions by the AI and the developer's answers | As long as the project's text |

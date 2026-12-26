@@ -29,11 +29,13 @@ from core_api import (
     mail,
     mfa,
     offers,
+    orders,
     projects,
     publishing,
     releases,
     security,
 )
+from core_api.payments import PaymentProvider
 from core_api.platform_adapter import bearer
 from core_api.settings import CoreSettings
 
@@ -43,6 +45,7 @@ class Core:
     settings: CoreSettings
     mail: EmailSender
     http: httpx2.Client
+    payments: PaymentProvider | None = None
 
 
 def _core(request: Request) -> Core:
@@ -661,6 +664,79 @@ def decide_submission(
         return publishing.decide(session, core.settings, user, submission_id, body)
 
 
+# --- orders -----------------------------------------------------------------------------------------------------------
+
+IdempotencyKey = Annotated[
+    str, Header(min_length=8, max_length=100, description="New for each order, and the same when you repeat a request")
+]
+MAX_WEBHOOK = 256 * 1024
+
+
+@router.post("/orders", status_code=201, tags=["orders"])
+def place_order(
+    ctx: Ctx, core: Services, user: User, body: orders.OrderRequest, idempotency_key: IdempotencyKey
+) -> orders.OrderPlaced:
+    """The prices, the total and the terms come from us, never from the caller. Repeat it if anything fails."""
+    _spend(ctx, core, "order", str(user.user_id))
+    provider = core.payments
+    with ctx.transaction() as session:
+        placed = orders.place(session, core.settings, user, body, idempotency_key, provider.name if provider else None)
+        order_id = placed.order_id
+    url = orders.open_checkout(ctx.engine, provider, order_id) if provider else None
+    with ctx.transaction() as session:
+        return orders.OrderPlaced(order=orders.get(session, user, order_id), checkout_url=url)
+
+
+@router.get("/orders", tags=["orders"], dependencies=[NoStore])
+def list_orders(ctx: Ctx, user: User, page: Page = 1, page_size: PageSize = 50) -> list[orders.OrderView]:
+    with ctx.transaction() as session:
+        return orders.mine(session, user, page, page_size)
+
+
+@router.get("/orders/{order_id}", tags=["orders"], dependencies=[NoStore])
+def get_order(ctx: Ctx, user: User, order_id: UUID) -> orders.OrderView:
+    """Ask here after the buyer returns from the provider. Only `paid` means paid."""
+    with ctx.transaction() as session:
+        return orders.get(session, user, order_id)
+
+
+@router.post("/orders/{order_id}/cancel", tags=["orders"])
+def cancel_order(ctx: Ctx, core: Services, user: User, order_id: UUID) -> orders.OrderView:
+    with ctx.transaction() as session:
+        cancelled, ref = orders.cancel(session, user, order_id)
+    if core.payments:
+        orders.close_checkout(core.payments, order_id, ref)
+    return cancelled
+
+
+@router.get("/me/earnings", tags=["orders"])
+def get_earnings(ctx: Ctx, user: User) -> list[orders.Earnings]:
+    with ctx.transaction() as session:
+        return orders.earnings(session, user.user_id)
+
+
+async def _webhook_body(request: Request) -> bytes:
+    body = bytearray()
+    async for part in request.stream():
+        body += part
+        if len(body) > MAX_WEBHOOK:
+            raise ProblemError(413, "too_large", "The message is too large.")
+    return bytes(body)
+
+
+@router.post("/payments/{provider}/webhook", status_code=204, tags=["orders"])
+def receive_payment_webhook(
+    ctx: Ctx, core: Services, request: Request, provider: str, body: Annotated[bytes, Depends(_webhook_body)]
+) -> None:
+    """For the payment provider only. The signature over the raw body is what proves who sent it."""
+    if core.payments is None or core.payments.name != provider:
+        raise ProblemError(404, "not_found", "There is no such provider.")
+    notice = core.payments.read_webhook(request.headers, body)
+    if notice:
+        with ctx.transaction() as session:
+            orders.process(session, provider, notice)
+
+
 # --- administration ---------------------------------------------------------------------------------------------------
 
 
@@ -703,6 +779,21 @@ def set_project_status(ctx: Ctx, admin: Administrator, project_id: UUID, body: p
     """For emergencies. A moderation case is the usual way, because the owner can appeal it."""
     with ctx.transaction() as session:
         publishing.set_project_status(session, admin, project_id, body)
+
+
+@router.get("/admin/payment-problems", tags=["admin"])
+def list_payment_problems(
+    ctx: Ctx, _: Administrator, page: Page = 1, page_size: PageSize = 50
+) -> list[orders.PaymentProblem]:
+    """Money that arrived but fits no order. Check it at the provider, and refund it there if needed."""
+    with ctx.transaction() as session:
+        return orders.problems(session, page, page_size)
+
+
+@router.post("/admin/payment-problems/{payment_event_id}/solve", status_code=204, tags=["admin"])
+def solve_payment_problem(ctx: Ctx, admin: Administrator, payment_event_id: UUID, body: orders.ProblemSolved) -> None:
+    with ctx.transaction() as session:
+        orders.solve(session, admin, payment_event_id, body)
 
 
 @router.post("/admin/developers/{user_id}/verification", tags=["admin"])

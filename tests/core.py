@@ -12,6 +12,7 @@ from core_api.api import Core
 from core_api.app import build
 from core_api.mfa import _cipher
 from core_api.models import MfaFactor, User
+from core_api.payments import SIGNATURE_HEADER, LocalProvider, PaymentNotice, load
 from core_api.platform_adapter import CoreAdapter
 from core_api.security import hash_password
 from core_api.settings import CoreSettings
@@ -78,12 +79,16 @@ class World:
             "github_client_secret": "secret",
             "token_encryption_key": Fernet.generate_key().decode(),
             "breached_password_check": False,  # tests do not call the internet
+            "payment_provider": "local",
+            "commission_bps": 1000,
         }
         self.settings = CoreSettings.model_validate(values | settings | {"database_url": "unused"})
-        core = Core(self.settings, self.mail, httpx2.Client(transport=http))
+        provider = LocalProvider()
+        self.payments = provider  # the test double, see core_api.payments
+        core = Core(self.settings, self.mail, httpx2.Client(transport=http), load(self.settings) and provider)
         self.app: FastAPI = build(self.settings, engine, core)
         self.client = TestClient(self.app)
-        self.adapter = CoreAdapter(engine, self.settings.erasure_modules)
+        self.adapter = CoreAdapter(engine, self.settings.erasure_modules, provider)
         self._consumers = list(build_consumers(self.settings, self.adapter).values())
         register(engine, self._consumers)
 
@@ -190,6 +195,30 @@ class World:
         self.review(moderator, submission["submission_id"])
         owner.post(f"/projects/{project_id}/publish")
         return project_id
+
+    # --- orders ---
+
+    def order(self, buyer: Person, *offers: str, key: str | None = None, expect: int = 201) -> Any:
+        body = {"offer_ids": offers, "terms_accepted": True}
+        return buyer.post("/orders", body, expect, Idempotency_Key=key or uuid4().hex)
+
+    def notice(self, order: Any, type_: str = "payment.succeeded", **changes: Any) -> PaymentNotice:
+        made = self.payments.notice(
+            type_, UUID(order["order_id"]), order["total_minor"], order["currency"], datetime.now(UTC)
+        )
+        return made.model_copy(update=changes)
+
+    def webhook(self, notice: PaymentNotice, expect: int = 204, body: bytes | None = None, sign: str = "") -> None:
+        sent = notice.model_dump_json().encode()
+        headers = {SIGNATURE_HEADER: sign or self.payments.sign(sent)}
+        reply = self.client.post("/api/v1/payments/local/webhook", content=body or sent, headers=headers)
+        assert reply.status_code == expect, reply.text
+
+    def buy(self, buyer: Person, *offers: str) -> Any:
+        order = self.order(buyer, *offers)["order"]
+        if order["total_minor"]:
+            self.webhook(self.notice(order))
+        return buyer.get(f"/orders/{order['order_id']}")
 
     def events(self, *types: str) -> list[str]:
         with self.engine.connect() as conn:

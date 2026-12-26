@@ -105,11 +105,19 @@ for access to downloads still stands. Its route comes with entitlements.
 | GET | `/api/v1/submissions/{submission_id}` | Moderator | - | `SubmissionDetail` |
 | POST | `/api/v1/submissions/{submission_id}/start-review` | Moderator | - | `StaffSubmission` |
 | POST | `/api/v1/submissions/{submission_id}/decision` | Moderator | `DecisionRequest` | `StaffSubmission` |
+| POST | `/api/v1/orders` | Signed in | `OrderRequest` | `OrderPlaced` |
+| GET | `/api/v1/orders` | Signed in | - | list of `OrderView` |
+| GET | `/api/v1/orders/{order_id}` | Signed in | - | `OrderView` |
+| POST | `/api/v1/orders/{order_id}/cancel` | Signed in | - | `OrderView` |
+| GET | `/api/v1/me/earnings` | Signed in | - | list of `Earnings` |
+| POST | `/api/v1/payments/{provider}/webhook` | Anyone | - | - |
 | PUT | `/api/v1/admin/users/{user_id}/role` | Administrator | `RoleRequest` | - |
 | POST | `/api/v1/admin/users/{user_id}/mfa/reset` | Administrator | `MfaResetRequest` | - |
 | PUT | `/api/v1/admin/users/{user_id}/status` | Administrator | `StatusRequest` | - |
 | GET | `/api/v1/admin/moderation/decisions/{decision_id}/enforcement` | Administrator | - | `Enforcement` |
 | PUT | `/api/v1/admin/projects/{project_id}/status` | Administrator | `ProjectStatusRequest` | - |
+| GET | `/api/v1/admin/payment-problems` | Administrator | - | list of `PaymentProblem` |
+| POST | `/api/v1/admin/payment-problems/{payment_event_id}/solve` | Administrator | `ProblemSolved` | - |
 | POST | `/api/v1/admin/developers/{user_id}/verification` | Administrator | `VerificationRequest` | `DeveloperView` |
 | GET | `/api/v1/admin/developers/{user_id}/verifications` | Administrator | - | list of `VerificationView` |
 | GET | `/api/v1/internal/users/{user_id}/github-token` | Artifact service | - | `GithubToken` |

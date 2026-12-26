@@ -445,3 +445,120 @@ class Question(Base):
     answered_at: Mapped[datetime | None]
 
     __table_args__ = (UniqueConstraint("run_id", "text"),)
+
+
+# --- orders -----------------------------------------------------------------------------------------------------------
+
+
+class Order(Base):
+    __tablename__ = "orders"
+
+    order_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    buyer_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"))
+    status: Mapped[str] = mapped_column(server_default="pending", default="pending")
+    currency: Mapped[str]
+    total_minor: Mapped[int] = mapped_column(BigInteger)
+    idempotency_key: Mapped[str]
+    # Empty when nothing is due. The references are the provider's checkout and the one charge that paid the order.
+    provider: Mapped[str | None]
+    provider_ref: Mapped[str | None]
+    payment_ref: Mapped[str | None]
+    checkout_url: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    expires_at: Mapped[datetime]
+    paid_at: Mapped[datetime | None]
+    payment_failed_at: Mapped[datetime | None]
+    checked_at: Mapped[datetime | None] = mapped_column(comment="When the provider was last asked about it")
+
+    __table_args__ = (
+        UniqueConstraint("buyer_id", "idempotency_key"),
+        UniqueConstraint("provider", "provider_ref"),
+        UniqueConstraint("provider", "payment_ref"),
+        _one_of("status", "pending", "paid", "expired", "cancelled"),
+        CheckConstraint("total_minor >= 0", name="total"),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
+        CheckConstraint("status <> 'paid' OR paid_at IS NOT NULL", name="paid_since"),
+        CheckConstraint("status <> 'paid' OR total_minor = 0 OR payment_ref IS NOT NULL", name="paid_with"),
+        Index("ix_orders_buyer", "buyer_id", "created_at"),
+        Index("ix_orders_open", "created_at", postgresql_where=text("status <> 'paid'")),
+    )
+
+
+class OrderLine(Base):
+    """What was ordered, on the terms of that moment. The database refuses to change or delete it."""
+
+    __tablename__ = "order_items"
+
+    order_item_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey(Order.order_id))
+    offer_id: Mapped[UUID] = mapped_column(ForeignKey(Offer.offer_id), index=True)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id), index=True)
+    release_id: Mapped[UUID | None] = mapped_column(ForeignKey(Release.release_id))
+    seller_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"))
+    project_title: Mapped[str]
+    offer_name: Mapped[str]
+    version_label: Mapped[str | None]
+    sha256: Mapped[str | None]
+    kind: Mapped[str]
+    billing: Mapped[str]
+    amount_minor: Mapped[int]
+    commission_minor: Mapped[int]
+    licence_code: Mapped[str]
+    licence_version: Mapped[str]
+    licence_text: Mapped[str]
+    max_users: Mapped[int | None]
+    update_months: Mapped[int | None]
+    support: Mapped[str]
+
+    __table_args__ = (
+        UniqueConstraint("order_id", "offer_id"),
+        CheckConstraint("amount_minor >= 0 AND commission_minor BETWEEN 0 AND amount_minor", name="amounts"),
+    )
+
+
+class PaymentEvent(Base):
+    """What the provider told us about a payment, and what we made of it. No card or personal details."""
+
+    __tablename__ = "payment_events"
+
+    payment_event_id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
+    provider: Mapped[str]
+    provider_event_id: Mapped[str]
+    event_type: Mapped[str]
+    # Empty when no order of ours has the ID in the message.
+    order_id: Mapped[UUID | None] = mapped_column(ForeignKey(Order.order_id), index=True)
+    payment_ref: Mapped[str]
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str]
+    outcome: Mapped[str]
+    occurred_at: Mapped[datetime]
+    received_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    solved_at: Mapped[datetime | None]
+
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_event_id"),
+        Index("ix_payment_events_payment", "provider", "payment_ref"),
+    )
+
+
+class LedgerEntry(Base):
+    """What sellers are owed, and our commission. The database refuses to change or delete entries."""
+
+    __tablename__ = "seller_ledger"
+
+    entry_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    seller_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"))
+    order_item_id: Mapped[UUID] = mapped_column(ForeignKey(OrderLine.order_item_id))
+    entry: Mapped[str]
+    currency: Mapped[str]
+    gross_minor: Mapped[int] = mapped_column(BigInteger)
+    commission_minor: Mapped[int] = mapped_column(BigInteger)
+    net_minor: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (
+        _one_of("entry", "sale"),
+        CheckConstraint("net_minor = gross_minor - commission_minor", name="adds_up"),
+        Index("uq_seller_ledger_sale", "order_item_id", unique=True, postgresql_where=text("entry = 'sale'")),
+        Index("ix_seller_ledger_seller", "seller_id", "currency"),
+    )

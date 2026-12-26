@@ -71,13 +71,16 @@ def _parser() -> argparse.ArgumentParser:
 
 def _run_worker(settings: PlatformSettings, engine: Engine, only: list[str] | None) -> None:
     start_observability(settings, "platform-ops-worker")
-    consumers = build_consumers(settings, load_core(settings.core_adapter))
+    core = load_core(settings.core_adapter)
+    consumers = build_consumers(settings, core)
     if unknown := set(only or ()) - set(consumers):
         sys.exit(f"unknown consumers: {', '.join(sorted(unknown))}. Known: {', '.join(consumers)}")
     chosen = [c for name, c in consumers.items() if not only or name in only]
     REGISTRY.register(QueueCollector(engine))
     start_http_server(settings.worker_metrics_port)
-    worker = Worker(engine, chosen, analytics.tasks() + governance.tasks(), threads=settings.worker_threads)
+    # The core platform may bring tasks of its own, like consumers.
+    tasks = analytics.tasks() + governance.tasks() + getattr(core, "tasks", list)()
+    worker = Worker(engine, chosen, tasks, threads=settings.worker_threads)
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: worker.stop())
     worker.run()

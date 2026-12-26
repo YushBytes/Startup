@@ -9,7 +9,7 @@ from platform_ops.api import Context, mount
 from platform_ops.app import pseudonymizer, start_observability
 from sqlalchemy import Engine
 
-from core_api import mail
+from core_api import mail, payments
 from core_api.api import Core, router
 from core_api.platform_adapter import CoreAdapter
 from core_api.settings import CoreSettings, get_settings
@@ -37,5 +37,5 @@ def build(settings: CoreSettings, engine: Engine, core: Core) -> FastAPI:
 def create_app() -> FastAPI:
     settings = get_settings()
     start_observability(settings, "core-api")
-    core = Core(settings, mail.make_sender(settings), httpx2.Client(timeout=10))
+    core = Core(settings, mail.make_sender(settings), httpx2.Client(timeout=10), payments.load(settings))
     return build(settings, make_engine(settings.database_url.get_secret_value()), core)

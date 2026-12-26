@@ -1,6 +1,7 @@
 """What Person 4's module needs from the core platform. CORE_ADAPTER points at `create`."""
 
 from collections.abc import Iterable
+from datetime import timedelta
 from uuid import UUID
 
 from common_utils.db import make_engine
@@ -9,12 +10,13 @@ from event_contracts import EventEnvelope, parse_payload
 from event_contracts.payloads import AppealDecided, ErasureCompleted, ModerationDecided, TargetType
 from fastapi import Request
 from platform_ops import notifications
+from platform_ops.periodic import Task
 from platform_ops.ports import NoCore, Principal, PublishedProject
 from platform_ops.worker import Consumer
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from core_api import accounts, catalogue, enforcement
+from core_api import accounts, catalogue, enforcement, orders, payments
 from core_api.models import Project, Release, User
 from core_api.settings import get_settings
 
@@ -39,7 +41,7 @@ _OPEN_ACCOUNT_CHANGES = {
 
 
 def _open_to_suspended(method: str, path: str) -> bool:
-    reads_own = method == "GET" and (path == "/api/v1/me" or path.startswith("/api/v1/me/"))
+    reads_own = method == "GET" and f"{path}/".startswith(("/api/v1/me/", "/api/v1/orders/"))
     return reads_own or (method, path) in _OPEN_ACCOUNT_CHANGES or path.startswith(_OPEN_TO_SUSPENDED)
 
 
@@ -51,11 +53,25 @@ def bearer(request: Request) -> str:
 
 
 class CoreAdapter(NoCore):
-    """Nobody has bought anything until orders are added, so `release_audience` stays empty, as in `NoCore`."""
+    """Orders give no access yet, so `release_audience` stays empty, as in `NoCore`."""
 
-    def __init__(self, engine: Engine, erasure_modules: frozenset[str]) -> None:
+    def __init__(
+        self, engine: Engine, erasure_modules: frozenset[str], provider: payments.PaymentProvider | None = None
+    ) -> None:
         self._engine = engine
         self._erasure_modules = erasure_modules
+        self._provider = provider
+
+    def tasks(self) -> list[Task]:
+        """What Person 4's worker repeats for us."""
+        provider = self._provider
+        if provider is None:
+            return []
+
+        def reconcile(_: Session) -> None:  # it uses short transactions of its own
+            orders.reconcile(self._engine, provider)
+
+        return [Task("payments", timedelta(minutes=5), reconcile)]
 
     def authenticate(self, request: Request) -> Principal:
         token = bearer(request)
@@ -112,4 +128,4 @@ class CoreAdapter(NoCore):
 def create() -> CoreAdapter:
     settings = get_settings()
     engine = make_engine(settings.database_url.get_secret_value())
-    return CoreAdapter(engine, settings.erasure_modules)
+    return CoreAdapter(engine, settings.erasure_modules, payments.load(settings))

@@ -157,14 +157,14 @@ class ProjectAccess(BaseModel):
 # --- permission -------------------------------------------------------------------------------------------------------
 
 
-def _active(session: Session, user_id: UUID, *, lock: bool = False) -> bool:
+def active(session: Session, user_id: UUID, *, lock: bool = False) -> bool:
     """With `lock`, the account cannot be closed or suspended until this change is finished."""
     query = select(User.status).where(User.user_id == user_id)
     return session.scalar(query.with_for_update(read=True) if lock else query) == "active"
 
 
 def _role(session: Session, user_id: UUID, project: Project, lock: bool) -> Role | None:
-    if not _active(session, user_id, lock=lock):
+    if not active(session, user_id, lock=lock):
         return None
     if project.owner_id == user_id:
         return "owner"
@@ -188,14 +188,14 @@ def load(session: Session, user_id: UUID, project_id: UUID, need: Need, *, lock:
         raise ProblemError(403, "forbidden", "Your role on this project does not allow this.")
     if need != "view" and project.closed_at:
         raise ProblemError(409, "project_closed", "The owner's account was deleted. The project is read-only for good.")
-    if need != "view" and not _active(session, project.owner_id, lock=lock):
+    if need != "view" and not active(session, project.owner_id, lock=lock):
         raise ProblemError(409, "owner_unavailable", "The owner's account is not active, so the project is read-only.")
     return project, role
 
 
 def access(session: Session, user_id: UUID, project_id: UUID) -> ProjectAccess:
     project, role = load(session, user_id, project_id, "view")
-    locked = project.status in ("suspended", "rejected") or not _active(session, project.owner_id)
+    locked = project.status in ("suspended", "rejected") or not active(session, project.owner_id)
     can_edit = role != "viewer" and not locked
     return ProjectAccess(project_id=project_id, owner_id=project.owner_id, role=role, can_edit=can_edit)
 
@@ -207,7 +207,7 @@ def view(session: Session, project: Project, role: Role) -> ProjectView:
     session.flush()
     session.refresh(project)
     same = {name: getattr(project, name) for name in ProjectView.model_fields if name not in ("your_role", "read_only")}
-    return ProjectView(**same, your_role=role, read_only=not _active(session, project.owner_id))
+    return ProjectView(**same, your_role=role, read_only=not active(session, project.owner_id))
 
 
 def on_team(session: Session, user_id: UUID, project: Project) -> bool:
@@ -470,9 +470,9 @@ def answer(session: Session, user: Principal, invitation_id: UUID, *, accept: bo
     if project is None or invitation is None or invitation.expires_at <= datetime.now(UTC):
         raise NO_INVITATION
     if accept:
-        if not _active(session, project.owner_id, lock=True):
+        if not active(session, project.owner_id, lock=True):
             raise NO_INVITATION
-        if not _active(session, user.user_id, lock=True):
+        if not active(session, user.user_id, lock=True):
             raise ProblemError(403, "forbidden", "Your account is not active.")
         role = cast(CollaboratorRole, invitation.role)
         session.add(Collaborator(project_id=project.project_id, user_id=user.user_id, role=role))

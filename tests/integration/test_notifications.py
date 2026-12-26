@@ -1,11 +1,20 @@
+import contextlib
 import socketserver
+import ssl
 import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
+from cryptography.x509.oid import NameOID
 from event_contracts.payloads import (
     ModerationDecided,
     OrderItem,
@@ -205,3 +214,38 @@ def test_smtp_sender_separates_permanent_from_temporary_refusals(smtp: notificat
     with pytest.raises(RuntimeError) as caught:
         smtp.send(message("busy@example.com"))
     assert "busy@" not in str(caught.value)
+
+
+def test_smtp_refuses_a_server_it_cannot_identify(tmp_path: Path) -> None:
+    """Anyone between us and the mail server could otherwise read password reset links."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder(name, name, key.public_key(), x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    pem = tmp_path / "self-signed.pem"
+    private = key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+    pem.write_bytes(private + cert.public_bytes(Encoding.PEM))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(pem)
+
+    class Impostor(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            self.wfile.write(b"220 ready\r\n")
+            self.rfile.readline()
+            self.wfile.write(b"250-localhost\r\n250 STARTTLS\r\n")
+            self.rfile.readline()
+            self.wfile.write(b"220 go\r\n")
+            with contextlib.suppress(OSError):
+                context.wrap_socket(self.connection, server_side=True).close()
+
+    with socketserver.TCPServer(("127.0.0.1", 0), Impostor) as server:
+        threading.Thread(target=server.handle_request, daemon=True).start()
+        sender = notifications.SmtpSender("localhost", server.server_address[1])
+        with pytest.raises(ssl.SSLCertVerificationError):
+            sender.send(EmailMessage())

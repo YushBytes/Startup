@@ -5,6 +5,7 @@ with its own retries, so a mail outage delays email and nothing else.
 """
 
 import smtplib
+import ssl
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -216,7 +217,8 @@ class SmtpSender:
     def send(self, message: EmailMessage) -> None:
         with smtplib.SMTP(self.host, self.port, timeout=10) as smtp:
             if self.starttls:
-                smtp.starttls()
+                # Without a context, smtplib accepts any certificate, and account emails carry reset links.
+                smtp.starttls(context=ssl.create_default_context())
             if self.username and self.password:
                 smtp.login(self.username, self.password)
             try:

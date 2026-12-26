@@ -43,6 +43,12 @@ counsel**, along with the points at the end. A test fails if a table is missing 
 | `order_items` | Confidential | What was bought, from whom, and the terms at that moment | Not deleted, and cannot be changed |
 | `payment_events` | Confidential | IDs, amount and outcome of each message from the provider; not the message itself | Not deleted |
 | `seller_ledger` | Confidential | What sellers are owed, and the commission | Not deleted, and cannot be changed |
+| `entitlements` | Confidential | Who may download which versions, and why it ended | Not deleted: business records |
+| `downloads` | Personal | Who was allowed to get which file, and when | Not deleted, as evidence for disputes. The user's ID leads to an empty account after erasure |
+| `refunds` | Personal, confidential | The buyer's reason, the answer, status and amount | The reason until the buyer's erasure. The row is not deleted |
+| `refund_items` | Confidential | How much of which item goes back | Not deleted |
+| `disputes` | Confidential | The provider's reference, amount and result | Not deleted |
+| `payouts` | Confidential | Transfers to sellers, with the provider's reference | Not deleted |
 | `analysis_runs` | Internal | Which AI run read which version of a project | As long as the project's text |
 | `proposals` | Confidential | Text suggested by AI, its evidence, and who accepted it | As long as the project's text |
 | `clarification_questions` | Confidential | Questions by the AI and the developer's answers | As long as the project's text |

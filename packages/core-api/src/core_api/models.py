@@ -467,6 +467,7 @@ class Order(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     expires_at: Mapped[datetime]
     paid_at: Mapped[datetime | None]
+    refunded_minor: Mapped[int] = mapped_column(BigInteger, server_default="0", default=0)
     payment_failed_at: Mapped[datetime | None]
     checked_at: Mapped[datetime | None] = mapped_column(comment="When the provider was last asked about it")
 
@@ -474,8 +475,9 @@ class Order(Base):
         UniqueConstraint("buyer_id", "idempotency_key"),
         UniqueConstraint("provider", "provider_ref"),
         UniqueConstraint("provider", "payment_ref"),
-        _one_of("status", "pending", "paid", "expired", "cancelled"),
+        _one_of("status", "pending", "paid", "expired", "cancelled", "refunded"),
         CheckConstraint("total_minor >= 0", name="total"),
+        CheckConstraint("refunded_minor BETWEEN 0 AND total_minor", name="refunded"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
         CheckConstraint("status <> 'paid' OR paid_at IS NOT NULL", name="paid_since"),
         CheckConstraint("status <> 'paid' OR total_minor = 0 OR payment_ref IS NOT NULL", name="paid_with"),
@@ -541,6 +543,121 @@ class PaymentEvent(Base):
     )
 
 
+class Entitlement(Base):
+    """Someone may download a version, and newer ones within the update period."""
+
+    __tablename__ = "entitlements"
+
+    entitlement_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"))
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id), index=True)
+    offer_id: Mapped[UUID] = mapped_column(ForeignKey(Offer.offer_id))
+    # One paid item gives access once.
+    order_item_id: Mapped[UUID] = mapped_column(ForeignKey(OrderLine.order_item_id), unique=True)
+    release_id: Mapped[UUID] = mapped_column(ForeignKey(Release.release_id), comment="The version that was bought")
+    updates_until: Mapped[datetime | None] = mapped_column(comment="Empty: all later versions")
+    status: Mapped[str] = mapped_column(server_default="active", default="active")
+    revoked_at: Mapped[datetime | None]
+    revoked_reason: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (
+        _one_of("status", "active", "revoked"),
+        CheckConstraint("(status = 'revoked') = (revoked_at IS NOT NULL)", name="revoked_since"),
+        Index("uq_entitlements_offer", "user_id", "offer_id", unique=True, postgresql_where=text("status = 'active'")),
+    )
+
+
+class Download(Base):
+    """One permission to download a file. Whether it was used is in Person 3's `artifact.downloaded`."""
+
+    __tablename__ = "downloads"
+
+    download_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"), index=True)
+    release_id: Mapped[UUID] = mapped_column(ForeignKey(Release.release_id))
+    artifact_id: Mapped[UUID] = mapped_column(ForeignKey(ArtifactReport.artifact_id))
+    entitlement_id: Mapped[UUID | None] = mapped_column(ForeignKey(Entitlement.entitlement_id), index=True)
+    via: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (
+        _one_of("via", "entitled", "team", "staff"),
+        CheckConstraint("(via = 'entitled') = (entitlement_id IS NOT NULL)", name="entitled_by"),
+    )
+
+
+class Refund(Base):
+    __tablename__ = "refunds"
+
+    refund_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey(Order.order_id))
+    kind: Mapped[str] = mapped_column(server_default="refund", default="refund")
+    status: Mapped[str] = mapped_column(server_default="requested", default="requested")
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    # Empty when an administrator, the provider or a bank started it.
+    requested_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.user_id"))
+    reason: Mapped[str] = mapped_column(server_default="", default="")
+    answer: Mapped[str] = mapped_column(server_default="", default="")
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.user_id"))
+    decided_at: Mapped[datetime | None]
+    provider_ref: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    completed_at: Mapped[datetime | None]
+
+    __table_args__ = (
+        _one_of("kind", "refund", "chargeback"),
+        _one_of("status", "requested", "approved", "rejected", "failed", "completed"),
+        CheckConstraint("amount_minor > 0", name="amount"),
+        UniqueConstraint("order_id", "kind", "provider_ref"),
+        Index("uq_refunds_open", "order_id", unique=True, postgresql_where=text("status IN ('requested', 'approved')")),
+        Index("ix_refunds_status", "status", "created_at"),
+    )
+
+
+class RefundItem(Base):
+    __tablename__ = "refund_items"
+
+    refund_id: Mapped[UUID] = mapped_column(ForeignKey(Refund.refund_id), primary_key=True)
+    order_item_id: Mapped[UUID] = mapped_column(ForeignKey(OrderLine.order_item_id), primary_key=True)
+    amount_minor: Mapped[int]
+
+    __table_args__ = (CheckConstraint("amount_minor > 0", name="amount"),)
+
+
+class Dispute(Base):
+    """A buyer asked their bank for the money back. The bank decides."""
+
+    __tablename__ = "disputes"
+
+    dispute_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey(Order.order_id))
+    provider_ref: Mapped[str]
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[str]
+    opened_at: Mapped[datetime]
+    closed_at: Mapped[datetime | None]
+
+    __table_args__ = (UniqueConstraint("order_id", "provider_ref"), _one_of("status", "open", "won", "lost"))
+
+
+class Payout(Base):
+    """A transfer to a seller that was made at the provider. This records it and moves nothing."""
+
+    __tablename__ = "payouts"
+
+    payout_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    seller_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"), index=True)
+    currency: Mapped[str]
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    reference: Mapped[str] = mapped_column(unique=True)
+    paid_at: Mapped[datetime]
+    recorded_by: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (CheckConstraint("amount_minor > 0", name="amount"),)
+
+
 class LedgerEntry(Base):
     """What sellers are owed, and our commission. The database refuses to change or delete entries."""
 
@@ -548,7 +665,9 @@ class LedgerEntry(Base):
 
     entry_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     seller_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"))
-    order_item_id: Mapped[UUID] = mapped_column(ForeignKey(OrderLine.order_item_id))
+    order_item_id: Mapped[UUID | None] = mapped_column(ForeignKey(OrderLine.order_item_id))
+    refund_id: Mapped[UUID | None] = mapped_column(ForeignKey(Refund.refund_id))
+    payout_id: Mapped[UUID | None] = mapped_column(ForeignKey(Payout.payout_id), unique=True)
     entry: Mapped[str]
     currency: Mapped[str]
     gross_minor: Mapped[int] = mapped_column(BigInteger)
@@ -557,8 +676,14 @@ class LedgerEntry(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     __table_args__ = (
-        _one_of("entry", "sale"),
-        CheckConstraint("net_minor = gross_minor - commission_minor", name="adds_up"),
+        _one_of("entry", "sale", "refund", "payout"),
+        CheckConstraint("entry = 'payout' OR net_minor = gross_minor - commission_minor", name="adds_up"),
+        CheckConstraint(
+            "(entry = 'payout') = (payout_id IS NOT NULL) AND (entry = 'payout') = (order_item_id IS NULL) "
+            "AND (entry = 'refund') = (refund_id IS NOT NULL)",
+            name="source",
+        ),
+        UniqueConstraint("refund_id", "order_item_id"),
         Index("uq_seller_ledger_sale", "order_item_id", unique=True, postgresql_where=text("entry = 'sale'")),
         Index("ix_seller_ledger_seller", "seller_id", "currency"),
     )

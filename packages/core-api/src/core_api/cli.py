@@ -3,6 +3,7 @@
 import argparse
 import sys
 from datetime import UTC, datetime
+from typing import Any, get_args
 from uuid import UUID
 
 import httpx2
@@ -12,8 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core_api import accounts
-from core_api.models import Order, User
-from core_api.payments import SIGNATURE_HEADER, LocalProvider, PaymentProvider, load
+from core_api.models import Order, Refund, User
+from core_api.payments import SIGNATURE_HEADER, LocalProvider, NoticeType, PaymentProvider, load
 from core_api.settings import get_settings
 
 
@@ -31,7 +32,7 @@ def _parser() -> argparse.ArgumentParser:
     reset.add_argument("--reason", required=True)
     pay = commands.add_parser("local-payment", help="pay an order with the test double, against a running local API")
     pay.add_argument("order_id", type=UUID)
-    pay.add_argument("--failed", action="store_true", help="the payment fails")
+    pay.add_argument("--type", default="payment.succeeded", choices=get_args(NoticeType))
     pay.add_argument("--api", default="http://127.0.0.1:8000")
     return parser
 
@@ -40,8 +41,14 @@ def _local_payment(session: Session, provider: PaymentProvider | None, args: arg
     order = session.get(Order, args.order_id)
     if not isinstance(provider, LocalProvider) or order is None:
         sys.exit("this needs PAYMENT_PROVIDER=local and an existing order")
-    kind = "payment.failed" if args.failed else "payment.succeeded"
-    notice = provider.notice(kind, order.order_id, order.total_minor, order.currency, datetime.now(UTC))
+    amount = order.total_minor
+    more: dict[str, Any] = {}
+    if not args.type.startswith("payment."):
+        refund = session.scalar(select(Refund).where(Refund.order_id == order.order_id, Refund.status == "approved"))
+        more = {"payment_ref": order.payment_ref, "reference": f"local_{order.order_id.hex}"}
+        if refund and args.type.startswith("refund."):
+            amount, more["refund_id"], more["reference"] = refund.amount_minor, refund.refund_id, refund.refund_id.hex
+    notice = provider.notice(args.type, order.order_id, amount, order.currency, datetime.now(UTC), **more)
     body = notice.model_dump_json().encode()
     reply = httpx2.post(
         f"{args.api}/api/v1/payments/local/webhook", content=body, headers={SIGNATURE_HEADER: provider.sign(body)}

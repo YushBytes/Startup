@@ -29,6 +29,7 @@ class Action(StrEnum):
     PAYOUT_CHANGED = "payout.changed"
     ACCESS_REVOKED = "access.revoked"
     ADMIN_OVERRIDE = "admin.override"
+    FILE_OPENED = "file.opened"
     # Recorded by this module
     CASE_ASSIGNED = "moderation.case_assigned"
     CASE_DECIDED = "moderation.case_decided"

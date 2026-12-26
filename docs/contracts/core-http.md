@@ -25,6 +25,9 @@ token**. Go ahead only when `can_edit` is true, and ask every time. See [project
 Report every file and every check with `PUT /internal/projects/{project_id}/files/{artifact_id}`. Without a passed scan, a project with a
 file cannot be published. See [results](../p1/publishing.md#for-person-3-results).
 
+Before every download, call `POST /internal/downloads` with your service key **and the person's own bearer token**. Send the file only when
+`allowed` is true, and compare its checksum first. See [the five rules](../p1/access.md#for-person-3-before-every-download).
+
 ## Person 2: AI
 
 Read with `GET` and answer with `POST /internal/projects/{project_id}/analysis`. The owner has to allow it first. See
@@ -110,18 +113,29 @@ for access to downloads still stands. Its route comes with entitlements.
 | GET | `/api/v1/orders/{order_id}` | Signed in | - | `OrderView` |
 | POST | `/api/v1/orders/{order_id}/cancel` | Signed in | - | `OrderView` |
 | GET | `/api/v1/me/earnings` | Signed in | - | list of `Earnings` |
+| GET | `/api/v1/me/payouts` | Signed in | - | list of `PayoutView` |
+| GET | `/api/v1/me/entitlements` | Signed in | - | list of `EntitlementView` |
+| POST | `/api/v1/orders/{order_id}/refunds` | Signed in | `RefundRequest` | `RefundView` |
+| GET | `/api/v1/orders/{order_id}/refunds` | Signed in | - | list of `RefundView` |
 | POST | `/api/v1/payments/{provider}/webhook` | Anyone | - | - |
 | PUT | `/api/v1/admin/users/{user_id}/role` | Administrator | `RoleRequest` | - |
 | POST | `/api/v1/admin/users/{user_id}/mfa/reset` | Administrator | `MfaResetRequest` | - |
 | PUT | `/api/v1/admin/users/{user_id}/status` | Administrator | `StatusRequest` | - |
 | GET | `/api/v1/admin/moderation/decisions/{decision_id}/enforcement` | Administrator | - | `Enforcement` |
 | PUT | `/api/v1/admin/projects/{project_id}/status` | Administrator | `ProjectStatusRequest` | - |
+| GET | `/api/v1/admin/refunds` | Administrator | - | list of `AdminRefundView` |
+| POST | `/api/v1/admin/refunds/{refund_id}/decision` | Administrator | `RefundDecision` | `RefundView` |
+| POST | `/api/v1/admin/orders/{order_id}/refunds` | Administrator | `DirectRefund` | `RefundView` |
+| GET | `/api/v1/admin/disputes` | Administrator | - | list of `DisputeView` |
+| GET | `/api/v1/admin/balances` | Administrator | - | list of `Balance` |
+| POST | `/api/v1/admin/payouts` | Administrator | `PayoutRequest` | `PayoutView` |
 | GET | `/api/v1/admin/payment-problems` | Administrator | - | list of `PaymentProblem` |
 | POST | `/api/v1/admin/payment-problems/{payment_event_id}/solve` | Administrator | `ProblemSolved` | - |
 | POST | `/api/v1/admin/developers/{user_id}/verification` | Administrator | `VerificationRequest` | `DeveloperView` |
 | GET | `/api/v1/admin/developers/{user_id}/verifications` | Administrator | - | list of `VerificationView` |
 | GET | `/api/v1/internal/users/{user_id}/github-token` | Artifact service | - | `GithubToken` |
 | POST | `/api/v1/internal/projects/{project_id}/access` | Artifact service + signed in | - | `ProjectAccess` |
+| POST | `/api/v1/internal/downloads` | Artifact service + signed in | `DownloadRequest` | `DownloadDecision` |
 | PUT | `/api/v1/internal/projects/{project_id}/files/{artifact_id}` | Artifact service | `Report` | `ReportView` |
 | GET | `/api/v1/internal/projects/{project_id}/analysis` | AI service | - | `AnalysisContext` |
 | POST | `/api/v1/internal/projects/{project_id}/analysis` | AI service | `Analysis` | `Suggestions` |

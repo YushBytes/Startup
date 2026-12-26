@@ -2,7 +2,6 @@
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -13,33 +12,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from tests.core import PASSWORD, Person, World
-
-
-class Shop:
-    """One live project with one offer for 19 dollars, and someone who wants it."""
-
-    def __init__(self, world: World, **offer: Any) -> None:
-        self.world = world
-        self.dev, self.mod = world.person("dev", developer=True), world.person("mod", "moderator")
-        self.admin, self.buyer = world.person("admin", "administrator"), world.person("buyer")
-        self.project = world.live(self.dev, self.mod, offers=[offer])
-        self.page = world.client.get("/api/v1/catalogue/invoice-kit").json()
-        self.offer = self.page["offers"][0]["offer_id"]
-
-    def status(self, order: Any) -> str:
-        found: str = self.buyer.get(f"/orders/{order['order_id']}")["status"]
-        return found
-
-    def problems(self) -> list[str]:
-        return [p["outcome"] for p in self.admin.get("/admin/payment-problems")]
-
-    def reconcile(self) -> int:
-        return orders.reconcile(self.world.engine, self.world.payments, older_than=timedelta(0))
-
-    def expire(self) -> None:
-        with self.world.engine.begin() as conn:
-            conn.execute(text("UPDATE orders SET expires_at = now() - interval '1 minute' WHERE status = 'pending'"))
+from tests.core import PASSWORD, Person, Shop, World
 
 
 @pytest.fixture
@@ -62,7 +35,14 @@ def test_an_order_is_paid_only_when_the_provider_says_so(world: World, shop: Sho
     assert shop.status(order) == "paid"
     assert world.events("order.paid") == ["order.paid"]
     assert shop.dev.get("/me/earnings") == [
-        {"currency": "USD", "sales_minor": 1900, "commission_minor": 190, "owed_minor": 1710}
+        {
+            "currency": "USD",
+            "sales_minor": 1900,
+            "refunds_minor": 0,
+            "commission_minor": 190,
+            "paid_out_minor": 0,
+            "owed_minor": 1710,
+        }
     ]
     assert shop.buyer.get("/me/earnings") == []
     world.work()
@@ -236,7 +216,7 @@ def test_when_the_provider_is_down_nothing_is_lost(world: World, shop: Shop) -> 
 def test_a_lost_message_is_found_by_asking(world: World, shop: Shop) -> None:
     order = world.order(shop.buyer, shop.offer)["order"]
     notice = world.notice(order)
-    world.payments.paid[notice.order_id] = [notice]
+    world.payments.known[notice.order_id] = [notice]
     shop.expire()  # paid in the last minute
     shop.reconcile()
     shop.reconcile()
@@ -336,7 +316,7 @@ def test_the_worker_reconciles(world: World, shop: Shop) -> None:
     with world.engine.begin() as conn:
         conn.execute(text("UPDATE orders SET created_at = now() - interval '1 hour'"))
     notice: PaymentNotice = world.notice(order)
-    world.payments.paid[notice.order_id] = [notice]
+    world.payments.known[notice.order_id] = [notice]
     with Session(world.engine) as session:
         tasks["payments"].run(session)
     assert shop.status(order) == "paid"

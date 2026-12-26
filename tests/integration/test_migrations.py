@@ -5,7 +5,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
-from tests.core import World
+from tests.core import Shop, World
 
 
 def test_there_is_exactly_one_head(alembic_config: Config) -> None:
@@ -66,3 +66,24 @@ def test_projects_published_before_there_were_versions(world: World, db: Engine,
     assert (page["releases"], page["offers"], page["file"]["scan"]["state"]) == ([], [], "passed")
     asha.call("PATCH", f"/projects/{project_id}", {"summary": "New text"})
     world.submit(asha, project_id, None)  # its file is still known
+
+
+def test_orders_paid_before_there_was_access(world: World, db: Engine, alembic_config: Config) -> None:
+    shop = Shop(world, update_months=12)
+    order = world.buy(shop.buyer, shop.offer)
+    world.order(world.person("undecided"), shop.offer)
+    try:
+        command.downgrade(alembic_config, "0013_orders")
+    finally:
+        command.upgrade(alembic_config, "head")
+    db.dispose()
+    found = shop.buyer.get("/me/entitlements")
+    assert [(e["order_id"], len(e["versions"])) for e in found] == [(order["order_id"], 1)]
+    assert found[0]["updates_until"]
+    with db.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM entitlements")) == 1
+
+    world.webhook(world.later(order, "refund.succeeded", 1900))
+    with pytest.raises(IntegrityError):  # going back would lose what the refund means
+        command.downgrade(alembic_config, "0013_orders")
+    assert shop.status(order) == "refunded"

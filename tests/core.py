@@ -2,16 +2,17 @@
 
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx2
+from core_api import orders
 from core_api.api import Core
 from core_api.app import build
 from core_api.mfa import _cipher
-from core_api.models import MfaFactor, User
+from core_api.models import MfaFactor, Order, User
 from core_api.payments import SIGNATURE_HEADER, LocalProvider, PaymentNotice, load
 from core_api.platform_adapter import CoreAdapter
 from core_api.security import hash_password
@@ -22,7 +23,7 @@ from fastapi.testclient import TestClient
 from platform_ops.app import build_consumers
 from platform_ops.worker import drain, register
 from pyotp import TOTP, random_base32
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, select, text, update
 from sqlalchemy.orm import Session
 
 PASSWORD = "correct horse battery"
@@ -204,15 +205,25 @@ class World:
 
     def notice(self, order: Any, type_: str = "payment.succeeded", **changes: Any) -> PaymentNotice:
         made = self.payments.notice(
-            type_, UUID(order["order_id"]), order["total_minor"], order["currency"], datetime.now(UTC)
+            type_, UUID(order["order_id"]), order["total_minor"], order["currency"], datetime.now(UTC), reference="x"
         )
-        return made.model_copy(update=changes)
+        return PaymentNotice.model_validate(made.model_dump() | changes)
 
     def webhook(self, notice: PaymentNotice, expect: int = 204, body: bytes | None = None, sign: str = "") -> None:
         sent = notice.model_dump_json().encode()
         headers = {SIGNATURE_HEADER: sign or self.payments.sign(sent)}
         reply = self.client.post("/api/v1/payments/local/webhook", content=body or sent, headers=headers)
         assert reply.status_code == expect, reply.text
+
+    def later(self, order: Any, type_: str, amount: int, **changes: Any) -> PaymentNotice:
+        """A message about a refund or dispute of a paid order."""
+        with Session(self.engine) as session:
+            paid = session.get_one(Order, UUID(order["order_id"])).payment_ref
+        reference = changes.pop("reference", None) or uuid4().hex
+        return self.notice(order, type_, amount_minor=amount, payment_ref=paid, reference=reference, **changes)
+
+    def download(self, person: Person, release_id: str) -> Any:
+        return person.post("/internal/downloads", {"release_id": release_id}, X_Service_Key=ARTIFACTS["X-Service-Key"])
 
     def buy(self, buyer: Person, *offers: str) -> Any:
         order = self.order(buyer, *offers)["order"]
@@ -232,3 +243,29 @@ class World:
     def user(self, person: Person) -> User:
         with Session(self.engine) as session:
             return session.scalars(select(User).where(User.user_id == person.id)).one()
+
+
+class Shop:
+    """One live project with one offer for 19 dollars, and someone who wants it."""
+
+    def __init__(self, world: World, **offer: Any) -> None:
+        self.world = world
+        self.dev, self.mod = world.person("dev", developer=True), world.person("mod", "moderator")
+        self.admin, self.buyer = world.person("admin", "administrator"), world.person("buyer")
+        self.project = world.live(self.dev, self.mod, offers=[offer])
+        self.page = world.client.get("/api/v1/catalogue/invoice-kit").json()
+        self.offer = self.page["offers"][0]["offer_id"]
+
+    def status(self, order: Any) -> str:
+        found: str = self.buyer.get(f"/orders/{order['order_id']}")["status"]
+        return found
+
+    def problems(self) -> list[str]:
+        return [p["outcome"] for p in self.admin.get("/admin/payment-problems")]
+
+    def reconcile(self) -> int:
+        return orders.reconcile(self.world.engine, self.world.payments, older_than=timedelta(0))
+
+    def expire(self) -> None:
+        with self.world.engine.begin() as conn:
+            conn.execute(text("UPDATE orders SET expires_at = now() - interval '1 minute' WHERE status = 'pending'"))

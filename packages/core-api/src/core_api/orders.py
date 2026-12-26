@@ -20,21 +20,46 @@ from sqlalchemy import Engine, and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from core_api import catalogue, projects, releases
+from core_api import catalogue, entitlements, projects, refunds, releases
 from core_api.accounts import Line, Request, require_verified_email
-from core_api.models import ArtifactReport, LedgerEntry, Offer, Order, OrderLine, PaymentEvent, Project, Release
+from core_api.models import (
+    ArtifactReport,
+    LedgerEntry,
+    Offer,
+    Order,
+    OrderLine,
+    PaymentEvent,
+    Project,
+    Refund,
+    Release,
+    User,
+)
 from core_api.offers import Billing
 from core_api.payments import PaymentNotice, PaymentProvider, ProviderUnavailable
 from core_api.settings import CoreSettings
 
 log = logging.getLogger(__name__)
 
-OrderStatus = Literal["pending", "paid", "expired", "cancelled"]
+OrderStatus = Literal["pending", "paid", "expired", "cancelled", "refunded"]
 Outcome = Literal[
-    "applied", "repeated", "unknown_order", "wrong_checkout", "amount_mismatch", "payment_reused", "paid_twice"
+    "applied",
+    "repeated",
+    "noted",
+    "too_early",
+    "unknown_order",
+    "wrong_checkout",
+    "amount_mismatch",
+    "payment_reused",
+    "paid_twice",
+    "account_gone",
+    "refund_too_large",
 ]
-PROBLEMS = ("unknown_order", "wrong_checkout", "amount_mismatch", "payment_reused", "paid_twice")
+PROBLEMS = (
+    "unknown_order", "wrong_checkout", "amount_mismatch", "payment_reused", "paid_twice", "account_gone",
+    "refund_too_large",
+)  # fmt: skip
 LATE_MONEY = timedelta(days=3)  # how long closed orders are still compared with the provider
+LATE_DISPUTES = timedelta(days=180)
 
 
 class OrderRequest(Request):
@@ -77,6 +102,7 @@ class OrderView(BaseModel):
     status: OrderStatus
     currency: str
     total_minor: int
+    refunded_minor: int
     created_at: datetime
     expires_at: datetime
     paid_at: datetime | None
@@ -107,25 +133,13 @@ class ProblemSolved(Request):
     note: Line = Field(min_length=3, max_length=500, description="What was done, for example the refund's reference")
 
 
-class Earnings(BaseModel):
-    currency: str
-    sales_minor: int = Field(description="What buyers paid")
-    commission_minor: int
-    owed_minor: int = Field(description="What the seller is owed. It says nothing about when it is paid out")
-
-
 # --- placing an order -------------------------------------------------------------------------------------------------
-
-
-def _lines(session: Session, order_id: UUID) -> Sequence[OrderLine]:
-    query = select(OrderLine).where(OrderLine.order_id == order_id).order_by(OrderLine.order_item_id)
-    return session.scalars(query).all()
 
 
 def view(session: Session, order: Order) -> OrderView:
     return OrderView(
         **{name: getattr(order, name) for name in OrderView.model_fields if name != "items"},
-        items=[OrderItemView.model_validate(line) for line in _lines(session, order.order_id)],
+        items=[OrderItemView.model_validate(line) for line in refunds.lines(session, order.order_id)],
     )
 
 
@@ -180,7 +194,7 @@ def place(
     session.execute(select(func.pg_advisory_xact_lock(1002, func.hashtext(str(user.user_id)))))
     known = session.scalar(select(Order).where(Order.buyer_id == user.user_id, Order.idempotency_key == key))
     if known:
-        if {line.offer_id for line in _lines(session, known.order_id)} != set(r.offer_ids):
+        if {line.offer_id for line in refunds.lines(session, known.order_id)} != set(r.offer_ids):
             raise ProblemError(409, "idempotency_conflict", "This Idempotency-Key belongs to a different order.")
         return known
     require_verified_email(session, user.user_id)
@@ -214,17 +228,16 @@ def place(
 
 
 def _refuse_second(session: Session, buyer: UUID, offer_ids: Sequence[UUID]) -> None:
-    waiting = and_(Order.status == "pending", Order.expires_at > func.now())
+    if bought := entitlements.owns(session, buyer, offer_ids):
+        raise ProblemError(409, "already_bought", f"You already bought this with order {bought}.")
     query = (
-        select(Order.order_id, Order.status)
+        select(Order.order_id)
         .join(OrderLine, OrderLine.order_id == Order.order_id)
-        .where(Order.buyer_id == buyer, OrderLine.offer_id.in_(offer_ids), or_(Order.status == "paid", waiting))
+        .where(Order.buyer_id == buyer, OrderLine.offer_id.in_(offer_ids))
+        .where(Order.status == "pending", Order.expires_at > func.now())
     )
-    row = session.execute(query.limit(1)).one_or_none()
-    if row and row[1] == "paid":
-        raise ProblemError(409, "already_bought", f"You already bought this with order {row[0]}.")
-    if row:
-        raise ProblemError(409, "order_open", f"Order {row[0]} waits for payment. Pay or cancel it first.")
+    if waiting := session.scalar(query.limit(1)):
+        raise ProblemError(409, "order_open", f"Order {waiting} waits for payment. Pay or cancel it first.")
 
 
 def open_checkout(engine: Engine, provider: PaymentProvider, order_id: UUID) -> str | None:
@@ -294,7 +307,7 @@ def cancel(session: Session, user: Principal, order_id: UUID) -> tuple[OrderView
 
 
 def _paid(session: Session, order: Order, at: datetime) -> None:
-    lines = _lines(session, order.order_id)
+    lines = refunds.lines(session, order.order_id)
     order.status, order.paid_at, order.checkout_url = "paid", at, None
     for line in lines:
         if line.amount_minor:
@@ -309,6 +322,7 @@ def _paid(session: Session, order: Order, at: datetime) -> None:
                     net_minor=line.amount_minor - line.commission_minor,
                 )
             )
+    entitlements.grant(session, order, lines)
     items = tuple(
         OrderItem(project_id=i.project_id, offer_kind=i.kind, amount_minor=i.amount_minor)  # type: ignore[arg-type]
         for i in lines
@@ -330,6 +344,8 @@ def _judge(session: Session, provider: str, order: Order | None, notice: Payment
         return "applied"
     if (notice.amount_minor, notice.currency) != (order.total_minor, order.currency):
         return "amount_mismatch"
+    if session.scalar(select(User.status).where(User.user_id == order.buyer_id)) in ("deactivated", "erased"):
+        return "repeated" if order.payment_ref == notice.payment_ref else "account_gone"
     if order.payment_ref == notice.payment_ref:
         return "repeated"  # the same payment, once in a message and once because we asked
     used = select(Order.order_id).where(Order.provider == provider, Order.payment_ref == notice.payment_ref)
@@ -337,13 +353,29 @@ def _judge(session: Session, provider: str, order: Order | None, notice: Payment
         return "payment_reused"
     # Someone can pay an old order after buying the same thing with a new one. They must get that money back.
     session.execute(select(func.pg_advisory_xact_lock(1002, func.hashtext(str(order.buyer_id)))))
-    mine = select(OrderLine.offer_id).where(OrderLine.order_id == order.order_id)
-    bought = (
-        select(Order.order_id)
-        .join(OrderLine, OrderLine.order_id == Order.order_id)
-        .where(Order.buyer_id == order.buyer_id, Order.status == "paid", OrderLine.offer_id.in_(mine))
+    offers = [line.offer_id for line in refunds.lines(session, order.order_id)]
+    done = order.status in ("paid", "refunded")
+    return "paid_twice" if done or entitlements.owns(session, order.buyer_id, offers) else "applied"
+
+
+def _judge_later(session: Session, provider: str, order: Order | None, notice: PaymentNotice) -> Outcome:
+    """Refunds and disputes. They only count for the payment that paid the order."""
+    if order is None:
+        return "unknown_order"
+    if order.provider == provider and order.payment_ref == notice.payment_ref:
+        return refunds.apply(session, order, notice)
+    known = select(PaymentEvent.payment_event_id).where(
+        PaymentEvent.provider == provider, PaymentEvent.payment_ref == notice.payment_ref
     )
-    return "paid_twice" if session.scalar(bought.limit(1)) else "applied"
+    # Money that never paid an order went back. Otherwise the message about the payment itself is still on its way.
+    return "noted" if session.scalar(known.limit(1)) else "too_early"
+
+
+def _seen(session: Session, provider: str, notice: PaymentNotice) -> bool:
+    query = select(PaymentEvent.payment_event_id).where(
+        PaymentEvent.provider == provider, PaymentEvent.provider_event_id == notice.event_id
+    )
+    return session.scalar(query) is not None
 
 
 def process(session: Session, provider: str, notice: PaymentNotice) -> Outcome:
@@ -351,12 +383,19 @@ def process(session: Session, provider: str, notice: PaymentNotice) -> Outcome:
     order = session.get(Order, notice.order_id, with_for_update=True)
     # Two messages about one payment wait for each other here, also when they name different orders.
     session.execute(select(func.pg_advisory_xact_lock(1003, func.hashtext(notice.payment_ref))))
-    outcome = _judge(session, provider, order, notice)
+    if _seen(session, provider, notice):
+        return "repeated"
+    judge = _judge if notice.type.startswith("payment.") else _judge_later
+    outcome = judge(session, provider, order, notice)
+    if outcome == "too_early":
+        return outcome  # not stored, so that it counts when it comes again
     if outcome in PROBLEMS:
         reported = select(PaymentEvent.payment_event_id).where(
             PaymentEvent.provider == provider,
             PaymentEvent.payment_ref == notice.payment_ref,
             PaymentEvent.outcome == outcome,
+            PaymentEvent.event_type == notice.type,
+            PaymentEvent.amount_minor == notice.amount_minor,
         )
         if session.scalar(reported.limit(1)):
             outcome = "repeated"
@@ -381,7 +420,7 @@ def process(session: Session, provider: str, notice: PaymentNotice) -> Outcome:
     if outcome in PROBLEMS:
         # Answering with an error would only make the provider repeat it. A person has to look at the money.
         log.error("payment needs attention", extra={"outcome": outcome, "payment_event_id": is_new})
-    if outcome != "applied" or order is None:
+    if outcome != "applied" or order is None or not notice.type.startswith("payment."):
         return outcome
     if notice.type == "payment.failed":
         if order.status == "pending":
@@ -406,10 +445,17 @@ def reconcile(engine: Engine, provider: PaymentProvider, *, older_than: timedelt
         Order.expires_at > now - LATE_MONEY,
         or_(Order.checked_at.is_(None), Order.checked_at < now - timedelta(hours=1)),
     )
+    # Refunds and disputes can arrive for months, so paid orders are compared once a day.
+    paid = and_(
+        Order.status == "paid",
+        Order.paid_at > now - LATE_DISPUTES,
+        func.coalesce(Order.checked_at, Order.paid_at) < now - timedelta(days=1),
+    )
+    approved = select(Refund.order_id).where(Refund.status == "approved")
     query = (
         select(Order.order_id, Order.provider_ref, Order.status, Order.expires_at)
         .where(Order.provider == provider.name, Order.created_at < now - older_than)
-        .where(or_(Order.status == "pending", late))
+        .where(or_(Order.status == "pending", late, paid, Order.order_id.in_(approved)))
         .order_by(func.coalesce(Order.checked_at, Order.created_at))
         .limit(200)
     )
@@ -420,15 +466,21 @@ def reconcile(engine: Engine, provider: PaymentProvider, *, older_than: timedelt
             break  # it is down: try again at the next run
         ends = status == "pending" and expires_at <= now
         try:
-            if ends or status != "pending":
+            if ends or status in ("cancelled", "expired"):
                 provider.close(order_id, ref)  # first, so that nobody pays between the question and our answer
-            notices = provider.payments(order_id, ref)
+            with Session(engine) as session:
+                unsent = session.scalars(
+                    select(Refund.refund_id).where(Refund.order_id == order_id, Refund.status == "approved")
+                ).all()
+            for refund_id in unsent:
+                refunds.send(engine, provider, refund_id)
+            notices = provider.history(order_id, ref)
         except ProviderUnavailable:
             log.warning("order not checked", extra={"order_id": order_id})
             failures += 1
             notices, ends = [], False
         with Session(engine) as session, session.begin():
-            for notice in notices:
+            for notice in sorted(notices, key=lambda n: n.occurred_at):
                 process(session, provider.name, notice)
             order = session.get_one(Order, order_id, with_for_update=True)
             order.checked_at = now
@@ -468,21 +520,3 @@ def solve(session: Session, admin: Principal, payment_event_id: UUID, r: Problem
         reason=r.note,
         details={"problem": found.outcome, "order_id": found.order_id},
     )
-
-
-def earnings(session: Session, seller_id: UUID) -> list[Earnings]:
-    query = (
-        select(
-            LedgerEntry.currency,
-            func.sum(LedgerEntry.gross_minor),
-            func.sum(LedgerEntry.commission_minor),
-            func.sum(LedgerEntry.net_minor),
-        )
-        .where(LedgerEntry.seller_id == seller_id)
-        .group_by(LedgerEntry.currency)
-        .order_by(LedgerEntry.currency)
-    )
-    return [
-        Earnings(currency=c, sales_minor=int(g), commission_minor=int(k), owed_minor=int(n))
-        for c, g, k, n in session.execute(query)
-    ]

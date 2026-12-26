@@ -23,6 +23,7 @@ from core_api import (
     breaches,
     catalogue,
     enforcement,
+    entitlements,
     evidence,
     licences,
     limits,
@@ -32,6 +33,7 @@ from core_api import (
     orders,
     projects,
     publishing,
+    refunds,
     releases,
     security,
 )
@@ -710,9 +712,37 @@ def cancel_order(ctx: Ctx, core: Services, user: User, order_id: UUID) -> orders
 
 
 @router.get("/me/earnings", tags=["orders"])
-def get_earnings(ctx: Ctx, user: User) -> list[orders.Earnings]:
+def get_earnings(ctx: Ctx, user: User) -> list[refunds.Earnings]:
     with ctx.transaction() as session:
-        return orders.earnings(session, user.user_id)
+        return refunds.earnings(session, user.user_id)
+
+
+@router.get("/me/payouts", tags=["orders"])
+def list_payouts(ctx: Ctx, user: User, page: Page = 1, page_size: PageSize = 50) -> list[refunds.PayoutView]:
+    with ctx.transaction() as session:
+        return refunds.payouts(session, user.user_id, page, page_size)
+
+
+@router.get("/me/entitlements", tags=["orders"], dependencies=[NoStore])
+def list_entitlements(
+    ctx: Ctx, user: User, page: Page = 1, page_size: PageSize = 50
+) -> list[entitlements.EntitlementView]:
+    """What the person may download, also when the project is no longer in the catalogue."""
+    with ctx.transaction() as session:
+        return entitlements.mine(session, user, page, page_size)
+
+
+@router.post("/orders/{order_id}/refunds", status_code=201, tags=["orders"])
+def request_refund(ctx: Ctx, user: User, order_id: UUID, body: refunds.RefundRequest) -> refunds.RefundView:
+    """An administrator answers. A refund ends further downloads of what is paid back in full."""
+    with ctx.transaction() as session:
+        return refunds.request(session, user, order_id, body)
+
+
+@router.get("/orders/{order_id}/refunds", tags=["orders"], dependencies=[NoStore])
+def list_order_refunds(ctx: Ctx, user: User, order_id: UUID) -> list[refunds.RefundView]:
+    with ctx.transaction() as session:
+        return refunds.of_order(session, user, order_id)
 
 
 async def _webhook_body(request: Request) -> bytes:
@@ -734,7 +764,8 @@ def receive_payment_webhook(
     notice = core.payments.read_webhook(request.headers, body)
     if notice:
         with ctx.transaction() as session:
-            orders.process(session, provider, notice)
+            if orders.process(session, provider, notice) == "too_early":
+                raise ProblemError(409, "too_early", "The payment is not known yet. Send this again later.")
 
 
 # --- administration ---------------------------------------------------------------------------------------------------
@@ -779,6 +810,61 @@ def set_project_status(ctx: Ctx, admin: Administrator, project_id: UUID, body: p
     """For emergencies. A moderation case is the usual way, because the owner can appeal it."""
     with ctx.transaction() as session:
         publishing.set_project_status(session, admin, project_id, body)
+
+
+@router.get("/admin/refunds", tags=["admin"], dependencies=[NoStore])
+def list_refunds(
+    ctx: Ctx, _: Administrator, status: refunds.RefundStatus = "requested", page: Page = 1, page_size: PageSize = 50
+) -> list[refunds.AdminRefundView]:
+    """`failed` ones need a person: the provider could not pay them."""
+    with ctx.transaction() as session:
+        return refunds.listed(session, status, page, page_size)
+
+
+def _send_refund(ctx: Ctx, core: Core, refund: refunds.RefundView) -> None:
+    if core.payments and refund.status == "approved":
+        refunds.send(ctx.engine, core.payments, refund.refund_id)
+
+
+@router.post("/admin/refunds/{refund_id}/decision", tags=["admin"])
+def decide_refund(
+    ctx: Ctx, core: Services, admin: Administrator, refund_id: UUID, body: refunds.RefundDecision
+) -> refunds.RefundView:
+    """`approved` is a promise; `completed` means that the provider confirmed the money."""
+    with ctx.transaction() as session:
+        decided = refunds.decide(session, admin, refund_id, body, core.payments.name if core.payments else None)
+    _send_refund(ctx, core, decided)
+    return decided
+
+
+@router.post("/admin/orders/{order_id}/refunds", status_code=201, tags=["admin"])
+def start_refund(
+    ctx: Ctx, core: Services, admin: Administrator, order_id: UUID, body: refunds.DirectRefund
+) -> refunds.RefundView:
+    with ctx.transaction() as session:
+        started = refunds.start(session, admin, order_id, body, core.payments.name if core.payments else None)
+    _send_refund(ctx, core, started)
+    return started
+
+
+@router.get("/admin/disputes", tags=["admin"])
+def list_disputes(ctx: Ctx, _: Administrator, page: Page = 1, page_size: PageSize = 50) -> list[refunds.DisputeView]:
+    """Open ones. Evidence is sent at the provider."""
+    with ctx.transaction() as session:
+        return refunds.disputes(session, page, page_size)
+
+
+@router.get("/admin/balances", tags=["admin"])
+def list_balances(ctx: Ctx, _: Administrator, page: Page = 1, page_size: PageSize = 50) -> list[refunds.Balance]:
+    with ctx.transaction() as session:
+        return refunds.balances(session, page, page_size)
+
+
+@router.post("/admin/payouts", status_code=201, tags=["admin"])
+def record_payout(ctx: Ctx, admin: Administrator, body: refunds.PayoutRequest) -> refunds.PayoutView:
+    """Write down a transfer that was already made at the provider. This moves no money."""
+    with ctx.transaction() as session:
+        return refunds.record_payout(session, admin, body)
 
 
 @router.get("/admin/payment-problems", tags=["admin"])
@@ -831,6 +917,16 @@ def check_project_access(ctx: Ctx, user: User, project_id: UUID) -> projects.Pro
     """Ask before every upload or import, with the person's own token. Go ahead only when `can_edit` is true."""
     with ctx.transaction() as session:
         return projects.access(session, user.user_id, project_id)
+
+
+@router.post("/internal/downloads", tags=["internal"], dependencies=[Depends(_artifacts_service), NoStore])
+def authorize_download(
+    ctx: Ctx, core: Services, user: User, body: entitlements.DownloadRequest
+) -> entitlements.DownloadDecision:
+    """Ask before every download, with the person's own token. Send the file only when `allowed` is true."""
+    _spend(ctx, core, "download", str(user.user_id))
+    with ctx.transaction() as session:
+        return entitlements.authorize(session, user, body)
 
 
 @router.put(

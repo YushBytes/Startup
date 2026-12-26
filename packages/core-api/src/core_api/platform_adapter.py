@@ -16,7 +16,7 @@ from platform_ops.worker import Consumer
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from core_api import accounts, catalogue, enforcement, orders, payments
+from core_api import accounts, catalogue, enforcement, entitlements, orders, payments
 from core_api.models import Project, Release, User
 from core_api.settings import get_settings
 
@@ -53,8 +53,6 @@ def bearer(request: Request) -> str:
 
 
 class CoreAdapter(NoCore):
-    """Orders give no access yet, so `release_audience` stays empty, as in `NoCore`."""
-
     def __init__(
         self, engine: Engine, erasure_modules: frozenset[str], provider: payments.PaymentProvider | None = None
     ) -> None:
@@ -85,6 +83,9 @@ class CoreAdapter(NoCore):
         if status == "suspended" and not _open_to_suspended(request.method, request.url.path):
             raise ProblemError(403, "account_suspended", "Your account is suspended.")
         return user
+
+    def release_audience(self, session: Session, project_id: UUID) -> Iterable[UUID]:
+        return entitlements.audience(session, project_id)
 
     def owner_of(self, session: Session, target_type: TargetType, target_id: UUID) -> UUID | None:
         if target_type == "user":

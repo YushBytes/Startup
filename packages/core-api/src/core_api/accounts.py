@@ -43,6 +43,7 @@ from core_api.models import (
     DeveloperProfile,
     GithubLink,
     Project,
+    Refund,
     Suspension,
     User,
     VerificationRecord,
@@ -916,6 +917,8 @@ def erase(session: Session, user_id: UUID, module: str, required: frozenset[str]
     session.execute(
         update(VerificationRecord).where(VerificationRecord.user_id == user_id).values(evidence="", claim=None)
     )
+    # Orders, access and payments stay as business records. What the person wrote about them goes.
+    session.execute(update(Refund).where(Refund.requested_by == user_id).values(reason=""))
     user.status, user.email, user.password_hash = "erased", None, None
     user.staff_role, user.email_verified_at = None, None
     audit.record(

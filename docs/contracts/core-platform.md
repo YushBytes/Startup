@@ -17,13 +17,13 @@ Status: **proposed. Person 1 implements the account and catalogue methods** in `
 Point `CORE_ADAPTER` at a factory, for example `core_api.platform_adapter:create`.
 
 An adapter may also have `consumers()`. The worker runs what it returns beside its own consumers. Person 1 uses it to finish
-erasing accounts and to carry out `suspend_user`, `suspend_project` and `request_changes` decisions and overturned appeals.
+erasing accounts and to carry out `suspend_user`, `suspend_project`, `revoke_access` and `request_changes` decisions and overturned appeals.
 
-**Proposed, for Person 4 to agree:** the `notifications` consumer no longer announces decisions about people and projects,
-or their reversal. Person 1's consumer calls `notifications.notify` in the transaction that makes the change, so nobody is told before it is true. It also
+**Proposed, for Person 4 to agree:** the `notifications` consumer no longer announces decisions about people, projects and
+versions, or their reversal. Person 1's consumer calls `notifications.notify` in the transaction that makes the change, so nobody is told before it is true. It also
 reads `moderation_decisions`, `moderation_cases` and `moderation_appeals` to check that an event matches a recorded decision. No event
-changed. `owner_of` answers for people, and for projects that have been live, so nobody can test which drafts exist. Decisions about
-releases and reviews come with later phases.
+changed. `owner_of` answers for people, and for projects and versions that have been live, so nobody can test which drafts exist.
+Reviews by customers do not exist yet.
 
 ## Person 1 calls
 

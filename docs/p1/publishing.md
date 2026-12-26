@@ -28,7 +28,7 @@ The catalogue and the search index show **only reviewed text**. A visitor cannot
 
 All changes of status go through `lifecycle.set_status`, which knows the allowed steps and publishes the event in the same transaction.
 
-**A submission is a copy.** It holds the text and names one file. The reviewer decides on the copy, and exactly that copy goes live.
+**A submission is a copy.** It holds the text, the new version with its file, and the new offers ([versions and offers](releases.md)). The reviewer decides on the copy, and exactly that copy goes live.
 
 - The owner sends the `revision` they looked at. If the text changed since, the answer is 409 `changed_meanwhile`.
 - An approval belongs to one submission. After a withdrawal, a suspension or a closed account it is worth nothing.
@@ -44,7 +44,7 @@ questions, and two confirmations: the rights to distribute the work, and the tru
 
 | Rule | Setting | Default |
 | --- | --- | --- |
-| A file that is attached must have passed the scan | - | Always |
+| The file of a version must have passed the scan | - | Always |
 | Types that need no file | `UNSCANNED_PROJECT_TYPES` | `saas`, `api`, `web_app` |
 | Types whose file must pass the test build too | `BUILT_PROJECT_TYPES` | None, until Person 3's sandbox works |
 
@@ -94,8 +94,7 @@ the open proposals. AI cannot submit, approve or publish, and its results pass t
 
 ## For Person 4
 
-`published_project` and `published_projects` now answer from the catalogue. `is_free` is false and `distributions` is empty until there are
-offers. The index follows `project.status_changed` and `project.updated`, which are also sent when the developer's name or status changes.
+`published_project` and `published_projects` answer from the catalogue. The index follows `project.status_changed` and `project.updated`, which are also sent when the developer's name or status changes.
 Developers get the existing notices about `project.status_changed`.
 
 ## Known limits
@@ -103,4 +102,4 @@ Developers get the existing notices about `project.status_changed`.
 - The numbers of a page can shift while someone publishes, because pages are counted from the start.
 - An owner cannot delete a single project, only archive it.
 - Images, videos and links on the page need Person 3's storage.
-- After a file fails a later scan, the page stays online and shows it. Phase 5 blocks its release.
+- After a file fails a later scan, the page stays online and shows it, but its offers disappear.

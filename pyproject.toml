@@ -1,0 +1,47 @@
+[project]
+name = "startup"
+version = "0.1.0"
+description = "Software marketplace platform (workspace root)"
+requires-python = ">=3.13"
+dependencies = ["common-utils", "event-contracts"]
+
+[dependency-groups]
+dev = [
+    "alembic>=1.14",
+    "httpx>=0.28",
+    "mypy>=1.14",
+    "pip-audit>=2.8",
+    "pytest>=8.3",
+    "pytest-xdist>=3.6",
+    "ruff>=0.9",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+common-utils = { workspace = true }
+event-contracts = { workspace = true }
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "S", "SIM", "RUF", "T20", "DTZ"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S603", "S607", "T20"]
+"migrations/**" = ["E501"]
+
+[tool.mypy]
+strict = true
+packages = ["event_contracts", "common_utils"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers -n 4 --dist loadfile"
+filterwarnings = ["error"]

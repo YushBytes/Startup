@@ -1,0 +1,10 @@
+[project]
+name = "event-contracts"
+version = "0.1.0"
+description = "Versioned event envelope and catalogue shared by every module"
+requires-python = ">=3.13"
+dependencies = ["pydantic>=2.12"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

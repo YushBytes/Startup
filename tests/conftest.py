@@ -5,7 +5,13 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from common_utils.db import Base, make_engine
+from common_utils.web import install
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from platform_ops.api import Context, mount
 from sqlalchemy import Engine, create_engine, make_url, text
+
+from tests.fakes import FakeCore
 
 ADMIN_URL = os.environ.get(
     "TEST_ADMIN_DATABASE_URL", "postgresql+psycopg://startup:startup-local-only@127.0.0.1:55432/startup"
@@ -44,3 +50,17 @@ def db(engine: Engine) -> Iterator[Engine]:
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture
+def core() -> FakeCore:
+    return FakeCore()
+
+
+@pytest.fixture
+def client(db: Engine, core: FakeCore) -> Iterator[TestClient]:
+    app = FastAPI()
+    install(app)
+    mount(app, Context(db, core))
+    with TestClient(app) as test_client:
+        yield test_client

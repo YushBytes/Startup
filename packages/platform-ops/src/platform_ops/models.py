@@ -1,5 +1,5 @@
 """Imports every module that defines tables, so Alembic sees the whole schema."""
 
-from platform_ops import outbox
+from platform_ops import outbox, search
 
-__all__ = ["outbox"]
+__all__ = ["outbox", "search"]

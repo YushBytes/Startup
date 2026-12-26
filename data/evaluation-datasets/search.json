@@ -1,0 +1,255 @@
+{
+  "about": "Synthetic projects and judged queries. Grades: 3 exact, 2 good, 1 related.",
+  "projects": [
+    {
+      "project_id": "c509bf28-b5e4-5013-ae6b-8e5ee21892b2",
+      "title": "FastAPI Auth Kit",
+      "summary": "Login, sessions and OAuth for FastAPI services",
+      "description": "Add password login, email verification and role checks to a Python API.",
+      "category": "developer-tools",
+      "project_type": "library",
+      "tags": [
+        "python",
+        "fastapi",
+        "authentication"
+      ]
+    },
+    {
+      "project_id": "36fda31e-2c92-5ba1-9f56-b95d83d7e38c",
+      "title": "Django Login Pages",
+      "summary": "Ready-made account pages for Django",
+      "description": "Templates for sign in, sign up and password reset.",
+      "category": "developer-tools",
+      "project_type": "template",
+      "tags": [
+        "python",
+        "django",
+        "authentication"
+      ]
+    },
+    {
+      "project_id": "be129cd1-e50a-5eb3-8124-2a3ee9fda366",
+      "title": "Invoice Generator",
+      "summary": "Create PDF invoices from an order",
+      "description": "Generates tax invoices as PDF, with GST support.",
+      "category": "finance",
+      "project_type": "saas",
+      "tags": [
+        "billing",
+        "pdf",
+        "invoices"
+      ]
+    },
+    {
+      "project_id": "17acedcf-4d8b-519c-b568-16658ef26203",
+      "title": "Ledger Lite",
+      "summary": "Simple double-entry accounting",
+      "description": "Track expenses, billing and invoices for a small business.",
+      "category": "finance",
+      "project_type": "saas",
+      "tags": [
+        "accounting"
+      ]
+    },
+    {
+      "project_id": "24584b7a-31d4-5beb-87bc-4d618cfc7d32",
+      "title": "Chat Support Agent",
+      "summary": "An AI agent that answers customer questions",
+      "description": "Connects to your help centre and drafts support replies.",
+      "category": "ai",
+      "project_type": "ai_agent",
+      "tags": [
+        "chatbot",
+        "support",
+        "llm"
+      ]
+    },
+    {
+      "project_id": "b73901d9-cded-58a7-bd26-450e36dfc47d",
+      "title": "Prompt Test Bench",
+      "summary": "Regression tests for LLM prompts",
+      "description": "Compare prompt versions with scored evaluation sets.",
+      "category": "ai",
+      "project_type": "developer_tool",
+      "tags": [
+        "llm",
+        "testing"
+      ]
+    },
+    {
+      "project_id": "3ca9b2b3-37ee-596e-bdfe-7f8a49c03086",
+      "title": "Tab Tidy",
+      "summary": "Browser extension that groups open tabs",
+      "description": "Sorts and suspends browser tabs to save memory.",
+      "category": "productivity",
+      "project_type": "extension",
+      "tags": [
+        "browser",
+        "tabs"
+      ]
+    },
+    {
+      "project_id": "1dc12a7d-6882-59cc-9c60-5dd272c944aa",
+      "title": "Habit Garden",
+      "summary": "Mobile app for daily habits",
+      "description": "Build routines with reminders and streaks.",
+      "category": "productivity",
+      "project_type": "mobile_app",
+      "tags": [
+        "habits",
+        "reminders"
+      ]
+    },
+    {
+      "project_id": "36f8064e-1466-5f80-b514-2b9fd37981b4",
+      "title": "Postgres Backup Runner",
+      "summary": "Scheduled PostgreSQL backups to object storage",
+      "description": "Encrypts dumps, uploads them and tests restores.",
+      "category": "infrastructure",
+      "project_type": "developer_tool",
+      "tags": [
+        "postgresql",
+        "backup"
+      ]
+    },
+    {
+      "project_id": "aaae5bf6-2005-504f-ba60-2ae10443bc95",
+      "title": "Log Lens",
+      "summary": "Search and chart application logs",
+      "description": "Ingest JSON logs and build dashboards and alerts.",
+      "category": "infrastructure",
+      "project_type": "saas",
+      "tags": [
+        "logging",
+        "monitoring"
+      ]
+    },
+    {
+      "project_id": "8f18739b-9722-58bb-9c7d-299ccb2267ae",
+      "title": "Image Resizer API",
+      "summary": "Resize and compress images over HTTP",
+      "description": "Upload an image and receive web-ready sizes.",
+      "category": "media",
+      "project_type": "api",
+      "tags": [
+        "images",
+        "compression"
+      ]
+    },
+    {
+      "project_id": "c1605613-39d4-559e-b573-a7a082df8418",
+      "title": "Shop Starter",
+      "summary": "Online store template with checkout",
+      "description": "Product pages, cart and payment checkout in React.",
+      "category": "commerce",
+      "project_type": "template",
+      "tags": [
+        "react",
+        "ecommerce",
+        "payments"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "q": "fastapi login",
+      "grades": {
+        "c509bf28-b5e4-5013-ae6b-8e5ee21892b2": 3
+      }
+    },
+    {
+      "q": "authentication python",
+      "grades": {
+        "c509bf28-b5e4-5013-ae6b-8e5ee21892b2": 3,
+        "36fda31e-2c92-5ba1-9f56-b95d83d7e38c": 3
+      }
+    },
+    {
+      "q": "django password reset",
+      "grades": {
+        "36fda31e-2c92-5ba1-9f56-b95d83d7e38c": 3
+      }
+    },
+    {
+      "q": "invoices",
+      "grades": {
+        "be129cd1-e50a-5eb3-8124-2a3ee9fda366": 3,
+        "17acedcf-4d8b-519c-b568-16658ef26203": 2
+      }
+    },
+    {
+      "q": "billing",
+      "grades": {
+        "be129cd1-e50a-5eb3-8124-2a3ee9fda366": 3,
+        "17acedcf-4d8b-519c-b568-16658ef26203": 2
+      }
+    },
+    {
+      "q": "accounting software",
+      "grades": {
+        "17acedcf-4d8b-519c-b568-16658ef26203": 3
+      }
+    },
+    {
+      "q": "customer support ai",
+      "grades": {
+        "24584b7a-31d4-5beb-87bc-4d618cfc7d32": 3
+      }
+    },
+    {
+      "q": "llm",
+      "grades": {
+        "24584b7a-31d4-5beb-87bc-4d618cfc7d32": 2,
+        "b73901d9-cded-58a7-bd26-450e36dfc47d": 3
+      }
+    },
+    {
+      "q": "test prompts",
+      "grades": {
+        "b73901d9-cded-58a7-bd26-450e36dfc47d": 3
+      }
+    },
+    {
+      "q": "browser tabs",
+      "grades": {
+        "3ca9b2b3-37ee-596e-bdfe-7f8a49c03086": 3
+      }
+    },
+    {
+      "q": "daily habits reminders",
+      "grades": {
+        "1dc12a7d-6882-59cc-9c60-5dd272c944aa": 3
+      }
+    },
+    {
+      "q": "postgresql backup",
+      "grades": {
+        "36f8064e-1466-5f80-b514-2b9fd37981b4": 3
+      }
+    },
+    {
+      "q": "monitoring logs",
+      "grades": {
+        "aaae5bf6-2005-504f-ba60-2ae10443bc95": 3
+      }
+    },
+    {
+      "q": "compress images",
+      "grades": {
+        "8f18739b-9722-58bb-9c7d-299ccb2267ae": 3
+      }
+    },
+    {
+      "q": "react checkout",
+      "grades": {
+        "c1605613-39d4-559e-b573-a7a082df8418": 3
+      }
+    },
+    {
+      "q": "invioce generator",
+      "grades": {
+        "be129cd1-e50a-5eb3-8124-2a3ee9fda366": 3
+      }
+    }
+  ]
+}

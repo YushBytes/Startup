@@ -25,6 +25,7 @@ class Action(StrEnum):
     DEVELOPER_VERIFICATION_CHANGED = "developer.verification_changed"
     PROJECT_TEAM_CHANGED = "project.team_changed"
     PROJECT_DECIDED = "project.decided"
+    RELEASE_CHANGED = "release.changed"
     PAYOUT_CHANGED = "payout.changed"
     ACCESS_REVOKED = "access.revoked"
     ADMIN_OVERRIDE = "admin.override"

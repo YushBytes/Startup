@@ -113,21 +113,23 @@ def test_the_catalogue_filters_sorts_and_pages(world: World, dev: Person, mod: P
 def test_a_submission_lists_everything_that_is_missing(world: World, dev: Person) -> None:
     project_id = dev.post("/projects", {"title": "Empty"}, 201)["project_id"]
     detail = world.submit(dev, project_id, None, 422)["detail"]
-    for missing in ("summary", "description", "category", "project_type", "no file"):
+    for missing in ("summary", "description", "category", "project_type", "no version with a file"):
         assert missing in detail
     world.submit(dev, project_id, None, 422, rights_confirmed=False)
     world.submit(dev, project_id, None, 409, revision=99)
-    world.submit(dev, project_id, str(uuid4()), 404)
-    foreign = world.file(world.draft(dev, "Other"))
-    world.submit(dev, project_id, foreign, 404)
+    other = world.draft(dev, "Other")
+    foreign = world.release(dev, other, world.file(other))
+    for unknown in (str(uuid4()), foreign):
+        world.submit(dev, project_id, None, 404, release_id=unknown)
 
 
 @pytest.mark.parametrize("scan", ["pending", "failed", "error", "unsupported"])
 def test_only_a_passed_scan_is_good_enough(world: World, dev: Person, mod: Person, scan: str) -> None:
     project_id = world.draft(dev)
-    assert f"is {scan}" in world.submit(dev, project_id, world.file(project_id, scan), 422)["detail"]
+    file = world.file(project_id, scan)
+    assert f"is {scan}" in world.submit(dev, project_id, file, 422)["detail"]
     # The result can also change while the project is reviewed, and after the approval.
-    file = world.file(project_id)
+    world.file(project_id, "passed", file)
     submission = world.submit(dev, project_id, file)["submission_id"]
     mod.post(f"/submissions/{submission}/start-review")
     world.file(project_id, scan, file)
@@ -214,11 +216,12 @@ def test_an_approval_does_not_outlive_the_submission(world: World, dev: Person, 
 def test_edits_to_a_live_project_wait_for_review(world: World, dev: Person, mod: Person) -> None:
     project_id = world.live(dev, mod)
     file = page(world)["file"]["artifact_id"]
-    assert world.submit(dev, project_id, file, 422)["code"] == "nothing_to_review"
+    assert world.submit(dev, project_id, None, 422)["code"] == "nothing_to_review"
+    assert world.submit(dev, project_id, file, 409)["code"] == "release_fixed"
     dev.call("PATCH", f"/projects/{project_id}", {"title": "Free Money"})
     assert page(world)["title"] == "Invoice Kit"
     assert search(world, "free") == []
-    world.review(mod, world.submit(dev, project_id, file)["submission_id"], "rejected")
+    world.review(mod, world.submit(dev, project_id, None)["submission_id"], "rejected")
     assert (page(world)["title"], status(dev, project_id)) == ("Invoice Kit", "published")
 
     assert dev.call("DELETE", f"/projects/{project_id}/pending-changes")["pending_changes"] == {}
@@ -345,7 +348,7 @@ def test_simultaneous_steps_count_once(world: World, dev: Person, mod: Person, d
     file = world.file(project_id)
     body = {
         "revision": dev.get(f"/projects/{project_id}")["revision"],
-        "artifact_id": file,
+        "release_id": world.release(dev, project_id, file),
         "rights_confirmed": True,
         "claims_confirmed": True,
     }

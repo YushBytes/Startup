@@ -82,6 +82,16 @@ for access to downloads still stands. Its route comes with entitlements.
 | POST | `/api/v1/invitations/{invitation_id}/accept` | Signed in | - | - |
 | POST | `/api/v1/invitations/{invitation_id}/decline` | Signed in | - | - |
 | GET | `/api/v1/projects/{project_id}/files` | Signed in | - | list of `ReportView` |
+| GET | `/api/v1/projects/{project_id}/releases` | Signed in | - | list of `ReleaseView` |
+| POST | `/api/v1/projects/{project_id}/releases` | Signed in | `ReleaseRequest` | `ReleaseView` |
+| PATCH | `/api/v1/projects/{project_id}/releases/{release_id}` | Signed in | `ReleasePatch` | `ReleaseView` |
+| POST | `/api/v1/projects/{project_id}/releases/{release_id}/withdraw` | Signed in | - | `ReleaseView` |
+| GET | `/api/v1/licences` | Anyone | - | list of `Licence` |
+| GET | `/api/v1/projects/{project_id}/offers` | Signed in | - | list of `OfferView` |
+| POST | `/api/v1/projects/{project_id}/offers` | Signed in | `OfferRequest` | `OfferView` |
+| PUT | `/api/v1/projects/{project_id}/offers/{offer_id}` | Signed in | `OfferRequest` | `OfferView` |
+| POST | `/api/v1/projects/{project_id}/offers/{offer_id}/reprice` | Signed in | `Price` | `OfferView` |
+| POST | `/api/v1/projects/{project_id}/offers/{offer_id}/retire` | Signed in | - | `OfferView` |
 | GET | `/api/v1/projects/{project_id}/suggestions` | Signed in | - | `Suggestions` |
 | POST | `/api/v1/projects/{project_id}/proposals/{proposal_id}/decision` | Signed in | `ProposalDecision` | `ProposalView` |
 | POST | `/api/v1/projects/{project_id}/questions/{question_id}/answer` | Signed in | `AnswerRequest` | `QuestionView` |

@@ -24,11 +24,14 @@ from core_api import (
     catalogue,
     enforcement,
     evidence,
+    licences,
     limits,
     mail,
     mfa,
+    offers,
     projects,
     publishing,
+    releases,
     security,
 )
 from core_api.platform_adapter import bearer
@@ -495,6 +498,78 @@ def list_files(ctx: Ctx, user: User, project_id: UUID) -> list[evidence.ReportVi
     """What Person 3's checks found out about the project's files, newest first."""
     with ctx.transaction() as session:
         return evidence.reports(session, user, project_id)
+
+
+@router.get("/projects/{project_id}/releases", tags=["releases"])
+def list_releases(
+    ctx: Ctx, user: User, project_id: UUID, page: Page = 1, page_size: PageSize = 50
+) -> list[releases.ReleaseView]:
+    with ctx.transaction() as session:
+        return releases.of_project(session, user, project_id, page, page_size)
+
+
+@router.post("/projects/{project_id}/releases", status_code=201, tags=["releases"])
+def create_release(ctx: Ctx, user: User, project_id: UUID, body: releases.ReleaseRequest) -> releases.ReleaseView:
+    with ctx.transaction() as session:
+        return releases.create(session, user, project_id, body)
+
+
+@router.patch("/projects/{project_id}/releases/{release_id}", tags=["releases"])
+def update_release(
+    ctx: Ctx, user: User, project_id: UUID, release_id: UUID, body: releases.ReleasePatch
+) -> releases.ReleaseView:
+    with ctx.transaction() as session:
+        return releases.patch(session, user, project_id, release_id, body)
+
+
+@router.post("/projects/{project_id}/releases/{release_id}/withdraw", tags=["releases"])
+def withdraw_release(ctx: Ctx, user: User, project_id: UUID, release_id: UUID) -> releases.ReleaseView:
+    with ctx.transaction() as session:
+        return releases.withdraw(session, user, project_id, release_id)
+
+
+@router.get("/licences", tags=["offers"])
+def list_licences() -> list[licences.Licence]:
+    """Standard licences for offers. Developers can also write their own terms."""
+    return list(licences.LICENCES.values())
+
+
+@router.get("/projects/{project_id}/offers", tags=["offers"])
+def list_offers(ctx: Ctx, user: User, project_id: UUID) -> list[offers.OfferView]:
+    with ctx.transaction() as session:
+        return offers.of_project(session, user, project_id)
+
+
+@router.post("/projects/{project_id}/offers", status_code=201, tags=["offers"])
+def create_offer(ctx: Ctx, core: Services, user: User, project_id: UUID, body: offers.OfferRequest) -> offers.OfferView:
+    _spend(ctx, core, "offer", str(user.user_id))
+    with ctx.transaction() as session:
+        return offers.create(session, core.settings, user, project_id, body)
+
+
+@router.put("/projects/{project_id}/offers/{offer_id}", tags=["offers"])
+def replace_offer(
+    ctx: Ctx, core: Services, user: User, project_id: UUID, offer_id: UUID, body: offers.OfferRequest
+) -> offers.OfferView:
+    """Only while it is a draft."""
+    with ctx.transaction() as session:
+        return offers.replace(session, core.settings, user, project_id, offer_id, body)
+
+
+@router.post("/projects/{project_id}/offers/{offer_id}/reprice", status_code=201, tags=["offers"])
+def reprice_offer(
+    ctx: Ctx, core: Services, user: User, project_id: UUID, offer_id: UUID, body: offers.Price
+) -> offers.OfferView:
+    """The same reviewed terms for a new price, as a new offer. The old one ends."""
+    _spend(ctx, core, "offer", str(user.user_id))
+    with ctx.transaction() as session:
+        return offers.reprice(session, core.settings, user, project_id, offer_id, body)
+
+
+@router.post("/projects/{project_id}/offers/{offer_id}/retire", tags=["offers"])
+def retire_offer(ctx: Ctx, user: User, project_id: UUID, offer_id: UUID) -> offers.OfferView:
+    with ctx.transaction() as session:
+        return offers.retire(session, user, project_id, offer_id)
 
 
 @router.get("/projects/{project_id}/suggestions", tags=["publishing"])

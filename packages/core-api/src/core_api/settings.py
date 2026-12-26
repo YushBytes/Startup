@@ -36,6 +36,10 @@ class CoreSettings(PlatformSettings):
         default=frozenset(), description="Types whose file must also pass Person 3's test build"
     )
 
+    # Three letters each. All have two decimals; others need a review of how prices are shown.
+    offer_currencies: frozenset[Literal["USD", "EUR", "GBP", "INR"]] = frozenset({"USD", "EUR", "INR"})
+    hosted_offers: bool = Field(default=False, description="Allow hosted offers to be published. Not integrated yet")
+
     github_client_id: str | None = None
     github_client_secret: SecretStr | None = None
     token_encryption_key: SecretStr | None = Field(default=None, description="Fernet key for stored GitHub tokens")

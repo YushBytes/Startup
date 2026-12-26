@@ -266,6 +266,71 @@ class ArtifactReport(Base):
     )
 
 
+class Release(Base):
+    """A version of a project. Fixed once it is published."""
+
+    __tablename__ = "releases"
+
+    release_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id))
+    version_label: Mapped[str]
+    notes: Mapped[str] = mapped_column(server_default="", default="")
+    # One file belongs to one version. Its checks stay in the report, because they change later.
+    artifact_id: Mapped[UUID | None] = mapped_column(ForeignKey(ArtifactReport.artifact_id), unique=True)
+    declared_systems: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}", default=list)
+    has_components: Mapped[bool | None]
+    component_licences: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}", default=list)
+    # withdrawn: no new customers, the others keep it. suspended: nobody can download it.
+    status: Mapped[str] = mapped_column(server_default="draft", default="draft")
+    published_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (
+        _one_of("status", "draft", "published", "withdrawn", "suspended"),
+        CheckConstraint(
+            "status = 'draft' OR (published_at IS NOT NULL AND artifact_id IS NOT NULL)", name="published_has_file"
+        ),
+        # Capitals do not make another version.
+        Index("uq_releases_version", "project_id", func.lower(text("version_label")), unique=True),
+    )
+
+
+class Offer(Base):
+    """What customers get, the price and the licence. Fixed once it is active: a new price is a new offer."""
+
+    __tablename__ = "offers"
+
+    offer_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id), index=True)
+    status: Mapped[str] = mapped_column(server_default="draft", default="draft")
+    kind: Mapped[str]
+    name: Mapped[str]
+    amount_minor: Mapped[int]
+    currency: Mapped[str]
+    billing: Mapped[str]
+    licence_code: Mapped[str]
+    licence_version: Mapped[str] = mapped_column(server_default="", default="")
+    licence_text: Mapped[str] = mapped_column(server_default="", default="")
+    max_users: Mapped[int | None]
+    update_months: Mapped[int | None] = mapped_column(comment="Later versions included. 0: none, empty: all")
+    support: Mapped[str] = mapped_column(server_default="", default="")
+    hosted_url: Mapped[str | None]
+    replaces_offer_id: Mapped[UUID | None] = mapped_column(ForeignKey("offers.offer_id"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    activated_at: Mapped[datetime | None]
+    retired_at: Mapped[datetime | None]
+
+    __table_args__ = (
+        _one_of("status", "draft", "active", "retired"),
+        _one_of("kind", "hosted", "source_code"),
+        _one_of("billing", "once", "monthly", "yearly"),
+        CheckConstraint("amount_minor >= 0", name="amount"),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
+        CheckConstraint("kind = 'hosted' OR (billing = 'once' AND hosted_url IS NULL)", name="source_code_once"),
+        CheckConstraint("status <> 'active' OR activated_at IS NOT NULL", name="active_since"),
+    )
+
+
 OPEN_SUBMISSION = ("submitted", "under_review", "approved")
 
 
@@ -279,6 +344,11 @@ class Submission(Base):
     number: Mapped[int]
     content: Mapped[dict[str, Any]] = mapped_column(JSONB)
     artifact_id: Mapped[UUID | None] = mapped_column(ForeignKey(ArtifactReport.artifact_id))
+    release_id: Mapped[UUID | None] = mapped_column(ForeignKey(Release.release_id))
+    release: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    offers: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]", default=list)
+    # What the reviewer has to look at and accept, see licences.flags.
+    flags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}", default=list)
     status: Mapped[str] = mapped_column(server_default="submitted", default="submitted")
     submitted_by: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"))
     reviewer_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.user_id"))
@@ -303,12 +373,13 @@ class Submission(Base):
 
 
 class Restriction(Base):
-    """A moderation decision about a project that was carried out here. Its ID stops a second run."""
+    """A moderation decision about a project or a version that was carried out here. Its ID stops a second run."""
 
     __tablename__ = "project_restrictions"
 
     restriction_id: Mapped[UUID] = mapped_column(primary_key=True, comment="The decision, unless made by hand")
     project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id), index=True)
+    release_id: Mapped[UUID | None] = mapped_column(ForeignKey(Release.release_id), comment="Empty: the whole project")
     action: Mapped[str]
     by_hand: Mapped[bool] = mapped_column(server_default="false", default=False)
     # Empty when there was nothing to do, or the appeal won first.
@@ -317,7 +388,7 @@ class Restriction(Base):
     reversed_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
-    __table_args__ = (_one_of("action", "suspend_project", "request_changes"),)
+    __table_args__ = (_one_of("action", "suspend_project", "request_changes", "revoke_access"),)
 
 
 class AnalysisRun(Base):

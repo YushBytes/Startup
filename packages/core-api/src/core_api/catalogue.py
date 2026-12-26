@@ -5,15 +5,18 @@ from datetime import datetime
 from typing import Any, Literal, get_args
 from uuid import UUID
 
+from event_contracts.payloads import OfferKind
 from platform_ops.ports import PublishedProject
 from pydantic import BaseModel, Field
 from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.orm import Session
 
-from core_api import evidence, projects, publishing
+from core_api import evidence, offers, projects, publishing, releases
 from core_api.accounts import Request, Username
-from core_api.models import DeveloperProfile, Project, User
+from core_api.models import DeveloperProfile, Offer, Project, User
+from core_api.offers import PublicOffer
 from core_api.projects import Category, Platform, Tag
+from core_api.releases import PublicRelease
 from core_api.settings import ProjectType
 
 
@@ -36,6 +39,8 @@ class ProjectCard(BaseModel):
 class ProjectPage(ProjectCard):
     description: str = Field(description="Text or Markdown from the developer. Clean it before showing it as HTML")
     file: evidence.ReportView | None = Field(description="What was checked, and with what result")
+    releases: list[PublicRelease] = Field(description="The newest 20")
+    offers: list[PublicOffer] = Field(description="Those that can be taken now")
 
 
 class Catalogue(BaseModel):
@@ -49,6 +54,8 @@ class CatalogueQuery(Request):
     tag: Tag | None = None
     platform: Platform | None = None
     developer: Username | None = None
+    distribution: OfferKind | None = Field(default=None, description="Has an offer of this kind")
+    free: bool | None = Field(default=None, description="Has, or does not have, an offer for nothing")
     sort: Literal["newest", "updated", "title"] = "newest"
     page: int = Field(default=1, ge=1, le=1000)
     page_size: int = Field(default=20, ge=1, le=100)
@@ -92,6 +99,11 @@ def catalogue(session: Session, q: CatalogueQuery) -> Catalogue:
         query = query.where(Project.platforms.contains([q.platform]))
     if q.developer:
         query = query.where(DeveloperProfile.username == q.developer)
+    offered = select(Offer.offer_id).where(Offer.project_id == Project.project_id, offers.available())
+    if q.distribution:
+        query = query.where(offered.where(Offer.kind == q.distribution).exists())
+    if q.free is not None:
+        query = query.where(offered.where(Offer.amount_minor == 0).exists() == q.free)
     orders: dict[str, ColumnElement[Any]] = {
         "newest": Project.published_at.desc(),
         "updated": Project.last_published_at.desc(),
@@ -113,19 +125,23 @@ def page(session: Session, slug: str) -> ProjectPage:
         **_card(project, developer),
         description=project.description,
         file=publishing.published_file(session, project.project_id),
+        releases=releases.public(session, project.project_id),
+        offers=offers.public(session, project.project_id),
     )
 
 
 # --- for the search index ---------------------------------------------------------------------------------------------
 
 
-def _published(project: Project, developer: DeveloperProfile) -> PublishedProject:
+def _published(session: Session, project: Project, developer: DeveloperProfile) -> PublishedProject:
+    offered = offers.public(session, project.project_id)
     names = ("project_id", "title", "summary", "description", "category", "project_type", "published_at")
     return PublishedProject(
         **{name: getattr(project, name) for name in names},
         tags=tuple(project.tags),
         platforms=tuple(project.platforms),
-        is_free=False,
+        distributions=tuple(sorted({o.kind for o in offered})),
+        is_free=any(o.amount_minor == 0 for o in offered),
         developer_name=developer.display_name,
         updated_at=project.last_published_at,  # type: ignore[arg-type]  # set on every published project
     )
@@ -134,10 +150,10 @@ def _published(project: Project, developer: DeveloperProfile) -> PublishedProjec
 def published_project(session: Session, project_id: UUID) -> PublishedProject | None:
     query = visible().where(Project.visibility == "public", Project.project_id == project_id)
     row = session.execute(query).one_or_none()
-    return _published(*row) if row else None
+    return _published(session, *row) if row else None
 
 
 def published_projects(session: Session) -> Iterable[PublishedProject]:
     query = visible().where(Project.visibility == "public").execution_options(yield_per=500)
     for project, developer in session.execute(query):
-        yield _published(project, developer)
+        yield _published(session, project, developer)

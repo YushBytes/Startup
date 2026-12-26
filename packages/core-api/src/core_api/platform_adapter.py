@@ -15,7 +15,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from core_api import accounts, catalogue, enforcement
-from core_api.models import Project, User
+from core_api.models import Project, Release, User
 from core_api.settings import get_settings
 
 # A suspended person can still read about the decision, appeal it, secure or leave the account, and use privacy rights.
@@ -76,7 +76,10 @@ class CoreAdapter(NoCore):
         if target_type == "project":  # only what customers have seen, so nobody can test which drafts exist
             seen = (Project.project_id == target_id) & Project.published_at.is_not(None)
             return session.scalar(select(Project.owner_id).where(seen))
-        return None  # releases and reviews do not exist yet
+        if target_type == "release":
+            shown = (Release.release_id == target_id) & Release.published_at.is_not(None)
+            return session.scalar(select(Project.owner_id).join(Release).where(shown))
+        return None  # reviews do not exist yet
 
     def published_project(self, session: Session, project_id: UUID) -> PublishedProject | None:
         return catalogue.published_project(session, project_id)

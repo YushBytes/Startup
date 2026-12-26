@@ -52,3 +52,17 @@ def test_existing_projects_become_drafts_with_an_address(world: World, db: Engin
         closed: (f"deleted-{closed}", "archived"),
     }
     asha.call("PATCH", f"/projects/{kept}", {"slug": "invoice-kit"})
+
+
+def test_projects_published_before_there_were_versions(world: World, db: Engine, alembic_config: Config) -> None:
+    asha, mod = world.person("asha", developer=True), world.person("mod", "moderator")
+    project_id = world.live(asha, mod)
+    try:
+        command.downgrade(alembic_config, "0011_publishing")
+    finally:
+        command.upgrade(alembic_config, "head")
+    db.dispose()
+    page = world.client.get("/api/v1/catalogue/invoice-kit").json()
+    assert (page["releases"], page["offers"], page["file"]["scan"]["state"]) == ([], [], "passed")
+    asha.call("PATCH", f"/projects/{project_id}", {"summary": "New text"})
+    world.submit(asha, project_id, None)  # its file is still known

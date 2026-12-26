@@ -10,15 +10,16 @@ from uuid import UUID
 
 from common_utils.web import ProblemError
 from event_contracts.payloads import Outcome
+from platform_ops import audit
 from platform_ops.ports import Principal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from core_api import projects
+from core_api import lifecycle, projects
 from core_api.accounts import Line, Request, Text
-from core_api.models import AnalysisRun, ArtifactReport, Project, Proposal, Question
+from core_api.models import AnalysisRun, ArtifactReport, Project, Proposal, Question, Release
 
 # passed is the only good state. unsupported: no tool can check this kind of file, which is not the same as safe.
 CheckState = Literal["pending", "passed", "failed", "error", "unsupported"]
@@ -90,10 +91,31 @@ def record_report(session: Session, project_id: UUID, artifact_id: UUID, r: Repo
     if (row.project_id, row.sha256) != (project_id, r.sha256):
         raise ProblemError(409, "artifact_fixed", "This ID belongs to another file. A new file needs a new ID.")
     if r.reported_at > row.reported_at:
+        before = row.scan_state
         for name, value in values.items():
             setattr(row, name, value)
         session.flush()
+        _tell(session, project, row, before)
     return _view(row)
+
+
+def _tell(session: Session, project: Project, file: ArtifactReport, before: str) -> None:
+    """New customers cannot get a published version while its file does not pass. That has to be traceable."""
+    if (before == "passed") == (file.scan_state == "passed"):
+        return
+    release = session.scalar(select(Release).where(Release.artifact_id == file.artifact_id, Release.status != "draft"))
+    if release is None:
+        return
+    audit.record(
+        session,
+        audit.Action.RELEASE_CHANGED,
+        actor="artifact-service",
+        target_type="release",
+        target_id=release.release_id,
+        reason="the security scan of its file changed",
+        details={"from": before, "to": file.scan_state, "version": release.version_label},
+    )
+    lifecycle.changed(session, project)
 
 
 def reports(session: Session, user: Principal, project_id: UUID) -> list[ReportView]:

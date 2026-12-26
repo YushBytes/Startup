@@ -215,10 +215,10 @@ def _announced_when_applied(event: EventEnvelope) -> bool:
     saying that something is suspended would be wrong."""
     match event.event_type:
         case "moderation.case_decided":
-            return parse_payload(event, p.ModerationDecided).target_type in ("user", "project")
+            return parse_payload(event, p.ModerationDecided).target_type != "review"
         case "moderation.appeal_decided":
             appeal = parse_payload(event, p.AppealDecided)
-            return appeal.target_type in ("user", "project") and appeal.outcome == "overturned"
+            return appeal.target_type != "review" and appeal.outcome == "overturned"
     return False
 
 

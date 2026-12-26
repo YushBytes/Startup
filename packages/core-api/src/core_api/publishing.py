@@ -1,9 +1,10 @@
 """How a project goes from draft to published.
 
-A submission holds a copy of the text and names the file it is about. The reviewer decides on that copy, and only that
-copy goes live. A live project stays published while an update to it is reviewed.
+A submission holds a copy of the text, the new version and the new offers. The reviewer decides on that copy, and only
+that copy goes live. A live project stays published while an update to it is reviewed.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -16,9 +17,19 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from core_api import accounts, evidence, lifecycle, projects
+from core_api import accounts, evidence, licences, lifecycle, offers, projects, releases
 from core_api.accounts import Request, Text
-from core_api.models import ArtifactReport, Collaborator, DeveloperProfile, Project, Restriction, Submission
+from core_api.licences import Flag
+from core_api.models import (
+    ArtifactReport,
+    Collaborator,
+    DeveloperProfile,
+    Offer,
+    Project,
+    Release,
+    Restriction,
+    Submission,
+)
 from core_api.settings import CoreSettings
 
 ReviewStatus = Literal[
@@ -28,7 +39,8 @@ ReviewStatus = Literal[
 
 class SubmitRequest(Request):
     revision: int = Field(description="The `revision` you looked at, so that nobody confirms text they have not seen")
-    artifact_id: UUID | None = Field(default=None, description="The file this is about, if the project has one")
+    release_id: UUID | None = Field(default=None, description="A new version. Leave it out to change only the text")
+    offer_ids: list[UUID] = Field(default=[], max_length=20, description="New offers")
     rights_confirmed: Literal[True] = Field(description="I own this work or may distribute it under its licence")
     claims_confirmed: Literal[True] = Field(description="I checked every statement on this page, also those AI wrote")
 
@@ -38,6 +50,9 @@ class DecisionRequest(Request):
     reason_code: Code
     note: Text = Field(default="", max_length=5000, description="Shown to the developer")
     evidence: Text = Field(min_length=1, max_length=5000, description="What you checked. Only staff see it")
+    flags_accepted: list[Flag] = Field(
+        default=[], description="Repeat the submission's flags to approve it. Write in `evidence` why they are fine"
+    )
 
 
 class ProjectStatusRequest(Request):
@@ -53,7 +68,9 @@ class SubmissionView(BaseModel):
     submission_id: UUID
     project_id: UUID
     number: int
+    release_id: UUID | None
     artifact_id: UUID | None
+    flags: list[Flag] = Field(description="Possible licence problems that a reviewer has to look at")
     status: ReviewStatus
     submitted_by: UUID
     reason_code: str | None
@@ -76,6 +93,8 @@ class SubmissionDetail(StaffSubmission):
     project_status: ProjectStatus
     developer_username: str
     developer_verified: bool
+    release: dict[str, Any] | None
+    offers: list[dict[str, Any]]
     file: evidence.ReportView | None
     from_ai: list[evidence.ProposalView]
     answers: list[evidence.QuestionView]
@@ -89,9 +108,9 @@ def _move(session: Session, project: Project, submission: Submission, to: Review
 
 
 def _file_problems(settings: CoreSettings, project_type: str | None, file: ArtifactReport | None) -> list[str]:
-    """The policy for files. `unscanned_project_types` and `built_project_types` are settings."""
+    """`built_project_types` is a setting."""
     if file is None:
-        return [] if project_type in settings.unscanned_project_types else ["there is no file to check"]
+        return []
     problems = []
     if file.scan_state != "passed":
         problems.append(f"the security scan of the file is {file.scan_state}")
@@ -110,6 +129,39 @@ def _file(session: Session, project_id: UUID, artifact_id: UUID | None) -> Artif
     return file
 
 
+def _latest_release(session: Session, project_id: UUID) -> Release | None:
+    query = select(Release).where(Release.project_id == project_id, Release.status == "published")
+    return session.scalars(query.order_by(Release.published_at.desc()).limit(1)).first()
+
+
+def _active_offers(session: Session, project_id: UUID) -> Sequence[Offer]:
+    return session.scalars(select(Offer).where(Offer.project_id == project_id, Offer.status == "active")).all()
+
+
+def _release_problems(
+    session: Session,
+    settings: CoreSettings,
+    project: Project,
+    project_type: str | None,
+    release: Release | None,
+    offered: Sequence[Offer],
+) -> list[str]:
+    """`unscanned_project_types` is a setting. Source code can only be offered with a file."""
+    if release:
+        if release.status != "draft":
+            raise ProblemError(409, "release_fixed", f"This version is already {release.status}.")
+        problems = ["the version has no file"] if release.artifact_id is None else []
+        if release.has_components is None:
+            problems.append("the version does not say whether it contains work by others")
+        return problems
+    has_file = published_file(session, project.project_id) is not None
+    if not has_file and project_type not in settings.unscanned_project_types:
+        return ["there is no version with a file"]
+    if any(o.kind == "source_code" for o in offered) and _latest_release(session, project.project_id) is None:
+        return ["source code is offered without a version"]
+    return []
+
+
 def submit(
     session: Session, settings: CoreSettings, user: Principal, project_id: UUID, r: SubmitRequest
 ) -> SubmissionView:
@@ -121,22 +173,33 @@ def submit(
         raise ProblemError(409, "invalid_transition", f"A project that is {project.status} cannot be submitted.")
     if r.revision != project.revision:
         raise ProblemError(409, "changed_meanwhile", "The project has changed since you looked. Check it again.")
-    file, content = _file(session, project_id, r.artifact_id), projects.content(project)
-    last = _last_published(session, project_id)
-    same_file = last is not None and last.artifact_id == r.artifact_id
-    if project.status == "published" and not project.pending_changes and same_file:
-        raise ProblemError(422, "nothing_to_review", "There is no new file and no changed text.")
+    if project.status == "published" and not (project.pending_changes or r.release_id or r.offer_ids):
+        raise ProblemError(422, "nothing_to_review", "There is no new version, no new offer and no changed text.")
+    content = projects.content(project)
+    release = releases.get(session, project_id, r.release_id) if r.release_id else None
+    offered = offers.for_review(session, settings, project_id, r.offer_ids)
+    file = _file(session, project_id, release.artifact_id) if release else None
     required = ("title", "summary", "description", "category", "project_type")
     problems = [f"{name} is empty" for name in required if not content[name]]
+    problems += _release_problems(session, settings, project, content["project_type"], release, offered)
     problems += _file_problems(settings, content["project_type"], file) + evidence.open_points(session, project_id)
     if problems:
         raise ProblemError(422, "not_ready", f"Not ready to submit: {'; '.join(problems)}.")
     number = session.scalar(select(func.max(Submission.number)).where(Submission.project_id == project_id)) or 0
+    described = release or _latest_release(session, project_id)
     submission = Submission(
         project_id=project_id,
         number=number + 1,
         content=content,
-        artifact_id=r.artifact_id,
+        artifact_id=file.artifact_id if file else None,
+        release_id=r.release_id,
+        release=releases.view(session, release).model_dump(mode="json") if release else None,
+        offers=[offers.snapshot(offer) for offer in offered],
+        flags=licences.flags(
+            bool(described and described.has_components),
+            described.component_licences if described else [],
+            [o.licence_code for o in [*offered, *(_active_offers(session, project_id) if release else [])]],
+        ),
         submitted_by=user.user_id,
     )
     session.add(submission)
@@ -162,14 +225,12 @@ def withdraw(session: Session, user: Principal, project_id: UUID) -> SubmissionV
     return SubmissionView.model_validate(submission)
 
 
-def _last_published(session: Session, project_id: UUID) -> Submission | None:
-    query = select(Submission).where(Submission.project_id == project_id, Submission.status == "published")
-    return session.scalars(query.order_by(Submission.number.desc()).limit(1)).first()
-
-
 def published_file(session: Session, project_id: UUID) -> evidence.ReportView | None:
-    last = _last_published(session, project_id)
-    return evidence.report(session, last.artifact_id) if last else None
+    """The file that was published last. Projects from before there were versions have one too."""
+    query = select(Submission.artifact_id).where(
+        Submission.project_id == project_id, Submission.status == "published", Submission.artifact_id.is_not(None)
+    )
+    return evidence.report(session, session.scalar(query.order_by(Submission.number.desc()).limit(1)))
 
 
 def publish(session: Session, settings: CoreSettings, user: Principal, project_id: UUID) -> SubmissionView:
@@ -191,6 +252,9 @@ def publish(session: Session, settings: CoreSettings, user: Principal, project_i
         lifecycle.changed(session, project)
     else:
         lifecycle.set_status(session, project, "published")
+    if submission.release_id:
+        releases.publish(session, project, releases.get(session, project_id, submission.release_id))
+    offers.activate(session, submission)
     session.flush()
     return SubmissionView.model_validate(submission)
 
@@ -204,7 +268,7 @@ def archive(session: Session, user: Principal, project_id: UUID) -> projects.Pro
         raise ProblemError(409, "project_locked", "A suspended project cannot be changed.")
     lifecycle.set_status(session, project, "archived")
     # The owner took it down, so a later appeal does not put it back.
-    session.execute(update(Restriction).where(Restriction.project_id == project_id).values(holds=False))
+    session.execute(update(Restriction).filter_by(project_id=project_id, release_id=None).values(holds=False))
     return projects.view(session, project, role)
 
 
@@ -268,6 +332,8 @@ def detail(session: Session, reviewer: Principal, submission_id: UUID) -> Submis
     return SubmissionDetail(
         **StaffSubmission.model_validate(submission).model_dump(),
         content=submission.content,
+        release=submission.release,
+        offers=submission.offers,
         live_content=live,
         project_status=project.status,  # type: ignore[arg-type]  # the database allows only these values
         developer_username=developer.username,
@@ -305,6 +371,10 @@ def decide(
         file = _file(session, project.project_id, submission.artifact_id)
         if problems := _file_problems(settings, submission.content["project_type"], file):
             raise ProblemError(409, "check_failed", f"This cannot be approved: {'; '.join(problems)}.")
+        if set(r.flags_accepted) != set(submission.flags):
+            raise ProblemError(
+                409, "flags_open", f"Look at these first and repeat them: {', '.join(submission.flags) or 'none'}."
+            )
     submission.reviewer_id, submission.decided_at = reviewer.user_id, datetime.now(UTC)
     submission.reason_code, submission.note, submission.evidence = r.reason_code, r.note, r.evidence
     _move(session, project, submission, r.decision, r.reason_code)
@@ -315,7 +385,12 @@ def decide(
         target_type="project",
         target_id=project.project_id,
         reason=r.reason_code,
-        details={"submission_id": submission_id, "number": submission.number, "decision": r.decision},
+        details={
+            "submission_id": submission_id,
+            "number": submission.number,
+            "decision": r.decision,
+            "flags": submission.flags,
+        },
     )
     session.flush()
     return StaffSubmission.model_validate(submission)

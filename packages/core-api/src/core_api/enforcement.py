@@ -17,8 +17,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core_api import accounts, lifecycle
-from core_api.models import Project, Restriction, Suspension, User
+from core_api import accounts, lifecycle, releases
+from core_api.models import Project, Release, Restriction, Suspension, User
 
 CONSUMER = "core"
 
@@ -28,6 +28,8 @@ ACTIONS: dict[tuple[str, str], tuple[str, ...]] = {
     ("user", "suspend_user"): ("administrator",),
     ("project", "suspend_project"): ("moderator", "administrator"),
     ("project", "request_changes"): ("moderator", "administrator"),
+    ("release", "revoke_access"): ("moderator", "administrator"),
+    ("release", "request_changes"): ("moderator", "administrator"),
 }
 
 
@@ -87,19 +89,25 @@ def reverse(session: Session, d: AppealDecided) -> bool:
     return _reinstate_user(session, d) if d.target_type == "user" else _free_project(session, d)
 
 
-def _project(session: Session, project_id: UUID) -> Project:
+def _target(session: Session, d: ModerationDecided | AppealDecided) -> tuple[Project, Release | None]:
+    release = session.get(Release, d.target_id) if d.target_type == "release" else None
+    project_id = release.project_id if release else d.target_id
     project = session.get(Project, project_id, with_for_update=True)  # copies of an event wait for each other
     if project is None:
         raise PermanentError("no matching decision is recorded")
-    return project
+    if release:
+        session.refresh(release)  # it may have changed while this waited for the lock
+    return project, release
 
 
 def _restrict_project(session: Session, d: ModerationDecided) -> bool:
-    project = _project(session, d.target_id)
+    project, release = _target(session, d)
     decision, _ = _matching(session, d)
     if session.get(Restriction, d.decision_id):
         return False
     _decider(session, decision, d)
+    if release:
+        return releases.restrict(session, project, release, d.action, d.decision_id)
     if d.action == "suspend_project":
         lifecycle.suspend(session, project, decision.reason_code, d.decision_id)
         return True
@@ -121,16 +129,24 @@ def _restrict_project(session: Session, d: ModerationDecided) -> bool:
 
 
 def _free_project(session: Session, d: AppealDecided) -> bool:
-    project = _project(session, d.target_id)
+    project, release = _target(session, d)
     if _matching(session, d)[1] != "overturned":
         raise PermanentError("no matching overturned decision is recorded")
     restriction = session.get(Restriction, d.decision_id)
     if restriction is None:  # the appeal came first: `_restrict_project` finds this row and does nothing
-        restriction = Restriction(restriction_id=d.decision_id, project_id=project.project_id, action=d.action)
+        restriction = Restriction(
+            restriction_id=d.decision_id,
+            project_id=project.project_id,
+            release_id=release.release_id if release else None,
+            action=d.action,
+        )
         session.add(restriction)
     elif restriction.reversed_at:
         return False
-    lifecycle.lift(session, project, restriction, "appeal_overturned")
+    if release:
+        releases.lift(session, project, release, restriction)
+    else:
+        lifecycle.lift(session, project, restriction, "appeal_overturned")
     return True
 
 
@@ -191,7 +207,11 @@ def state(session: Session, decision_id: UUID) -> Enforcement:
         status = accounts.get_user(session, case.target_id).status
     else:
         done = session.get(Restriction, decision_id)
-        status = session.get_one(Project, case.target_id).status
+        if case.target_type == "release":
+            status = session.get_one(Release, case.target_id).status
+        else:
+            status = session.get_one(Project, case.target_id).status
+
     delivery = session.scalar(
         select(EventDelivery)
         .join(OutboxEvent, OutboxEvent.event_id == EventDelivery.event_id)

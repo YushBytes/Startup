@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 from common_utils.web import ProblemError
 from event_contracts.payloads import ProjectRef, ProjectStatus, ProjectStatusChanged
 from platform_ops import audit, outbox
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, null, select, update
 from sqlalchemy.orm import Session
 
 from core_api.models import (
@@ -20,9 +20,11 @@ from core_api.models import (
     AnalysisRun,
     Collaborator,
     Invitation,
+    Offer,
     Project,
     Proposal,
     Question,
+    Release,
     Restriction,
     Submission,
 )
@@ -125,6 +127,7 @@ def lift(session: Session, project: Project, restriction: Restriction, reason_co
     elif project.status == "suspended":  # the reversal counts from when the suspension ends
         later = update(Restriction).where(
             Restriction.project_id == project.project_id,
+            Restriction.release_id.is_(None),
             Restriction.holds,
             Restriction.previous_status == "changes_requested",
         )
@@ -158,9 +161,12 @@ def empty_if_unshared(session: Session, project: Project) -> None:
     project.tags, project.platforms, project.pending_changes = [], [], {}
     for table in (Proposal, Question, AnalysisRun):
         session.execute(delete(table).where(table.project_id == project.project_id))
+    of_project = {"project_id": project.project_id}
     session.execute(
-        update(Submission).where(Submission.project_id == project.project_id).values(content={}, note="", evidence="")
+        update(Submission).filter_by(**of_project).values(content={}, note="", evidence="", offers=[], release=null())
     )
+    session.execute(update(Release).filter_by(**of_project).values(notes="", declared_systems=[]))
+    session.execute(update(Offer).filter_by(**of_project).values(name="", licence_text="", support="", hosted_url=None))
 
 
 def leave(session: Session, user_id: UUID, projects: Sequence[Project]) -> None:
@@ -181,6 +187,9 @@ def _close(session: Session, project: Project) -> None:
             set_status(session, project, "draft", "owner_deleted")
     if project.status not in ("archived", "suspended"):
         set_status(session, project, "archived", "owner_deleted")
+    # Sales end. Versions stay, because customers keep what they bought.
+    selling = update(Offer).where(Offer.project_id == project.project_id, Offer.status != "retired")
+    session.execute(selling.values(status="retired", retired_at=func.now()))
     project.closed_at = datetime.now(UTC)
     audit.record(
         session,

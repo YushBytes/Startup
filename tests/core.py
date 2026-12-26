@@ -151,19 +151,43 @@ class World:
         self.service("PUT", f"/projects/{project_id}/files/{file}", ARTIFACTS, body | changes)
         return file
 
+    def release(self, owner: Person, project_id: str, file: str, **changes: Any) -> str:
+        """The version with this file. It is made when there is none yet."""
+        path = f"/projects/{project_id}/releases"
+        known = owner.get(path)
+        for release in known:
+            if release["artifact_id"] == file:
+                return str(release["release_id"])
+        body = {"version_label": f"1.{len(known)}.0", "artifact_id": file, "has_components": False}
+        return str(owner.post(path, body | changes, 201)["release_id"])
+
+    def offer(self, owner: Person, project_id: str, expect: int = 201, **changes: Any) -> Any:
+        body = {"kind": "source_code", "name": "Full source", "amount_minor": 1900, "currency": "USD"}
+        return owner.post(f"/projects/{project_id}/offers", body | {"licence_code": "MIT"} | changes, expect)
+
     def submit(self, owner: Person, project_id: str, file: str | None, expect: int = 201, **changes: Any) -> Any:
-        revision = owner.get(f"/projects/{project_id}")["revision"]
-        body = {"revision": revision, "artifact_id": file, "rights_confirmed": True, "claims_confirmed": True}
+        """Send a project for review, with a version that has this file."""
+        body = {
+            "revision": owner.get(f"/projects/{project_id}")["revision"],
+            "release_id": self.release(owner, project_id, file) if file else None,
+            "rights_confirmed": True,
+            "claims_confirmed": True,
+        }
         return owner.post(f"/projects/{project_id}/submissions", body | changes, expect)
 
     def review(self, moderator: Person, submission_id: str, decision: str = "approved") -> None:
         moderator.post(f"/submissions/{submission_id}/start-review")
+        flags = moderator.get(f"/submissions/{submission_id}")["flags"]
         body = {"decision": decision, "reason_code": "checked", "note": "Thanks", "evidence": "Read everything"}
-        moderator.post(f"/submissions/{submission_id}/decision", body)
+        moderator.post(f"/submissions/{submission_id}/decision", body | {"flags_accepted": flags})
 
-    def live(self, owner: Person, moderator: Person, title: str = "Invoice Kit", **changes: Any) -> str:
+    def live(
+        self, owner: Person, moderator: Person, title: str = "Invoice Kit", offers: Any = (), **changes: Any
+    ) -> str:
         project_id = self.draft(owner, title, **changes)
-        self.review(moderator, self.submit(owner, project_id, self.file(project_id))["submission_id"])
+        ids = [self.offer(owner, project_id, **offer)["offer_id"] for offer in offers]
+        submission = self.submit(owner, project_id, self.file(project_id), offer_ids=ids)
+        self.review(moderator, submission["submission_id"])
         owner.post(f"/projects/{project_id}/publish")
         return project_id
 

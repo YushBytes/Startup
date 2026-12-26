@@ -45,7 +45,7 @@ def test_register_verify_and_become_a_developer(world: World) -> None:
     assert world.client.put("/api/v1/me/developer-profile", json=profile, headers=headers).status_code == 200
     me = world.client.get("/api/v1/me", headers=headers).json()
     assert (me["email"], me["email_verified"], me["roles"]) == ("asha@example.com", True, ["customer", "developer"])
-    assert world.client.get("/api/v1/developers/asha").json()["verification"] == "unverified"
+    assert world.client.get("/api/v1/developers/asha").json()["verified"] is None
 
 
 def test_signing_up_does_not_reveal_accounts(world: World) -> None:
@@ -355,8 +355,10 @@ def test_a_suspended_person_can_only_read_and_appeal(world: World) -> None:
 
 
 def test_developer_verification_needs_evidence_from_someone_else(world: World, db: Engine) -> None:
-    admin, asha = world.person("admin", "administrator", developer=True), world.person("asha", developer=True)
-    body = {"result": "verified", "method": "domain", "evidence": "TXT record on asha.dev"}
+    admin, asha = world.person("boss", "administrator", developer=True), world.person("asha", developer=True)
+    profile = {"username": "asha", "display_name": "Asha", "portfolio_url": "https://asha.dev"}
+    asha.call("PUT", "/me/developer-profile", profile)
+    body = {"result": "verified", "method": "domain", "claim": "https://asha.dev", "evidence": "TXT record on asha.dev"}
     admin.post(f"/admin/developers/{admin.id}/verification", body, 403)
     asha.post(f"/admin/developers/{asha.id}/verification", body, 403)
     assert admin.post(f"/admin/developers/{asha.id}/verification", body)["verification"] == "verified"

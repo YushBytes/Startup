@@ -16,8 +16,9 @@ from sqlalchemy.orm import Session
 from core_api.models import RateLimit
 
 Rule = Literal[
-    "sign_in", "register", "email", "link", "address", "password", "account", "account_network", "device", "code"
-]
+    "sign_in", "register", "email", "link", "address", "password", "account", "account_network", "device", "code",
+    "project", "invitation",
+]  # fmt: skip
 RULES: dict[Rule, tuple[int, timedelta]] = {
     # Per network address
     "sign_in": (30, timedelta(minutes=5)),
@@ -35,6 +36,9 @@ RULES: dict[Rule, tuple[int, timedelta]] = {
     "device": (10, timedelta(minutes=15)),
     # One-time codes of one person. Guessing one takes about 300,000 attempts.
     "code": (10, timedelta(days=1)),
+    # What one developer can create, so that invitations cannot be used to pester people
+    "project": (30, timedelta(days=1)),
+    "invitation": (50, timedelta(days=1)),
 }
 
 

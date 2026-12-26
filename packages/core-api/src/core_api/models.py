@@ -1,11 +1,12 @@
 """Canonical business records. Person 1 owns these tables; other modules read them through a contract."""
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from common_utils.db import Base
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Text, func
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Text, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 
@@ -119,13 +120,19 @@ class DeveloperProfile(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"), primary_key=True)
     username: Mapped[str] = mapped_column(unique=True)
     display_name: Mapped[str]
+    headline: Mapped[str] = mapped_column(server_default="")
     bio: Mapped[str] = mapped_column(server_default="")
+    portfolio_url: Mapped[str | None]
+    social_links: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
     links: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     is_public: Mapped[bool] = mapped_column(server_default="true")
     verification: Mapped[str] = mapped_column(server_default="unverified", default="unverified")
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
-    __table_args__ = (_one_of("verification", "unverified", "verified", "rejected"),)
+    __table_args__ = (
+        _one_of("verification", "unverified", "verified", "rejected"),
+        CheckConstraint("username = lower(username)", name="username_lower"),
+    )
 
 
 class VerificationRecord(Base):
@@ -137,6 +144,8 @@ class VerificationRecord(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("developer_profiles.user_id"), index=True)
     result: Mapped[str]
     method: Mapped[str]
+    # The link that was checked. The profile stops being verified when it no longer shows it.
+    claim: Mapped[str | None]
     evidence: Mapped[str]
     decided_by: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"))
     decided_at: Mapped[datetime] = mapped_column(server_default=func.now())
@@ -157,3 +166,44 @@ class Suspension(Base):
     holds: Mapped[bool] = mapped_column(server_default="false", default=False)
     reversed_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+# --- projects ---------------------------------------------------------------------------------------------------------
+
+
+class Project(Base):
+    """One piece of software. The catalogue fields are added with the catalogue."""
+
+    __tablename__ = "projects"
+
+    project_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("developer_profiles.user_id"), index=True)
+    title: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+class Collaborator(Base):
+    __tablename__ = "project_collaborators"
+
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id, ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("developer_profiles.user_id"), primary_key=True, index=True)
+    role: Mapped[str]
+    joined_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (_one_of("role", "editor", "viewer"),)
+
+
+class Invitation(Base):
+    """An open invitation. Answering or withdrawing it deletes it, so it cannot be used twice."""
+
+    __tablename__ = "project_invitations"
+
+    invitation_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id, ondelete="CASCADE"))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("developer_profiles.user_id"), index=True)
+    role: Mapped[str]
+    expires_at: Mapped[datetime]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("project_id", "user_id"), _one_of("role", "editor", "viewer"))

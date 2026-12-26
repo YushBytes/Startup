@@ -19,6 +19,9 @@ test fails if this table and the code disagree. Person 4's routes are in [http.m
 to link GitHub again. It reads **public** repositories only: GitHub's scope for private ones also grants write access, so private
 import needs a GitHub App. We decide that together.
 
+Before every upload or import, call `POST /internal/projects/{project_id}/access` with your service key **and the person's own bearer
+token**. Go ahead only when `can_edit` is true, and ask every time. See [projects and teams](../p1/projects.md).
+
 ## Not here yet
 
 The [Phase 1 proposals](https://github.com/YushBytes/Startup/blob/efa2f6acf3d8b1ec69e3dcb85c6bea3764fc92a0/docs/contracts/core-http.md)
@@ -52,10 +55,25 @@ for AI suggestions, technical results and access checks still stand. Their route
 | POST | `/api/v1/me/github/start` | Signed in | - | `GithubStart` |
 | POST | `/api/v1/me/github/finish` | Signed in | `GithubCallback` | - |
 | DELETE | `/api/v1/me/github` | Signed in | - | - |
-| GET | `/api/v1/developers/{username}` | Anyone | - | `DeveloperView` |
+| GET | `/api/v1/developers/{username}` | Anyone | - | `PublicDeveloper` |
+| POST | `/api/v1/projects` | Signed in | `ProjectRequest` | `ProjectView` |
+| GET | `/api/v1/projects` | Signed in | - | list of `ProjectView` |
+| GET | `/api/v1/projects/{project_id}` | Signed in | - | `ProjectView` |
+| PATCH | `/api/v1/projects/{project_id}` | Signed in | `ProjectRequest` | `ProjectView` |
+| GET | `/api/v1/projects/{project_id}/collaborators` | Signed in | - | list of `CollaboratorView` |
+| PUT | `/api/v1/projects/{project_id}/collaborators/{user_id}` | Signed in | `CollaboratorRequest` | - |
+| DELETE | `/api/v1/projects/{project_id}/collaborators/{user_id}` | Signed in | - | - |
+| GET | `/api/v1/projects/{project_id}/invitations` | Signed in | - | list of `InvitationView` |
+| POST | `/api/v1/projects/{project_id}/invitations` | Signed in | `InvitationRequest` | `InvitationView` |
+| DELETE | `/api/v1/projects/{project_id}/invitations/{invitation_id}` | Signed in | - | - |
+| GET | `/api/v1/invitations` | Signed in | - | list of `MyInvitation` |
+| POST | `/api/v1/invitations/{invitation_id}/accept` | Signed in | - | - |
+| POST | `/api/v1/invitations/{invitation_id}/decline` | Signed in | - | - |
 | PUT | `/api/v1/admin/users/{user_id}/role` | Administrator | `RoleRequest` | - |
 | POST | `/api/v1/admin/users/{user_id}/mfa/reset` | Administrator | `MfaResetRequest` | - |
 | PUT | `/api/v1/admin/users/{user_id}/status` | Administrator | `StatusRequest` | - |
 | GET | `/api/v1/admin/moderation/decisions/{decision_id}/enforcement` | Administrator | - | `Enforcement` |
 | POST | `/api/v1/admin/developers/{user_id}/verification` | Administrator | `VerificationRequest` | `DeveloperView` |
+| GET | `/api/v1/admin/developers/{user_id}/verifications` | Administrator | - | list of `VerificationView` |
 | GET | `/api/v1/internal/users/{user_id}/github-token` | Artifact service | - | `GithubToken` |
+| POST | `/api/v1/internal/projects/{project_id}/access` | Artifact service + signed in | - | `ProjectAccess` |

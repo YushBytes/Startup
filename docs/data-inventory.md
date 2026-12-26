@@ -31,8 +31,11 @@ counsel**, along with the points at the end. A test fails if a table is missing 
 | `account_suspensions` | Confidential | Which moderation decision suspended an account, and whether it was undone; IDs and states only | Not deleted, like `moderation_decisions` |
 | `rate_limits` | Internal | Counts of attempts, under a keyed hash of the network address, email or account | Cleared at the next sign-in after the window ends, which is at most a day |
 | `github_links` | Credentials | GitHub ID, login, encrypted token | Until unlinked or erasure |
-| `developer_profiles` | Public | Username, name, bio, links | Until erasure |
-| `developer_verifications` | Confidential | Who verified a developer, how, and the evidence | Evidence until erasure |
+| `developer_profiles` | Public | Username, name, headline, bio, links | Until erasure |
+| `developer_verifications` | Confidential | Who verified a developer, how, the checked link and the evidence | Link and evidence until erasure |
+| `projects` | Confidential | Owner and title | Until the owner's erasure |
+| `project_collaborators` | Confidential | Who works on a project, and their role | Until removed or erasure |
+| `project_invitations` | Confidential | Open invitations | Until answered or withdrawn; expired ones until the next invitation for the project, or erasure |
 
 Never stored: readable passwords or session tokens, card data, source code, device fingerprints, or readable IP
 addresses (see `rate_limits`). Email addresses are in `users`, and in `user_tokens` while a change waits for its link; Person 4's module reads them when sending. The one exception is the contact a takedown claimant provides.

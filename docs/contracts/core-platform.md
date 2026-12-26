@@ -22,7 +22,8 @@ erasing accounts and to carry out `suspend_user` decisions and overturned appeal
 **Proposed, for Person 4 to agree:** the `notifications` consumer no longer announces a suspension or its reversal. Person 1's
 consumer calls `notifications.notify` in the transaction that changes the account, so nobody is told before it is true. It also
 reads `moderation_decisions`, `moderation_cases` and `moderation_appeals` to check that an event matches a recorded decision. No event
-changed. Decisions about projects, releases and reviews come with later phases.
+changed. `owner_of` answers only for people, so nobody can report a project before decisions about it can be carried out.
+Decisions about projects, releases and reviews come with later phases.
 
 ## Person 1 calls
 

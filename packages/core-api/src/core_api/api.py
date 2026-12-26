@@ -14,11 +14,11 @@ from uuid import UUID
 import httpx2
 from common_utils.web import ProblemError
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, Response
-from platform_ops.api import Administrator, Ctx, User
+from platform_ops.api import Administrator, Ctx, Page, PageSize, User
 from platform_ops.notifications import EmailSender
 from pydantic import SecretStr
 
-from core_api import accounts, breaches, enforcement, limits, mail, mfa, security
+from core_api import accounts, breaches, enforcement, limits, mail, mfa, projects, security
 from core_api.platform_adapter import bearer
 from core_api.settings import CoreSettings
 
@@ -353,9 +353,98 @@ def unlink_github(ctx: Ctx, core: Services, user: User, later: BackgroundTasks) 
 
 
 @router.get("/developers/{username}", tags=["catalogue"])
-def get_developer(ctx: Ctx, username: str) -> accounts.DeveloperView:
+def get_developer(ctx: Ctx, username: str) -> accounts.PublicDeveloper:
     with ctx.transaction() as session:
         return accounts.developer(session, username)
+
+
+# --- projects and their teams -----------------------------------------------------------------------------------------
+
+
+@router.post("/projects", status_code=201, tags=["projects"])
+def create_project(ctx: Ctx, core: Services, user: User, body: projects.ProjectRequest) -> projects.ProjectView:
+    _spend(ctx, core, "project", str(user.user_id))
+    with ctx.transaction() as session:
+        return projects.create(session, user, body)
+
+
+@router.get("/projects", tags=["projects"])
+def list_my_projects(ctx: Ctx, user: User, page: Page = 1, page_size: PageSize = 20) -> list[projects.ProjectView]:
+    """The projects you own or work on."""
+    with ctx.transaction() as session:
+        return projects.mine(session, user, page, page_size)
+
+
+@router.get("/projects/{project_id}", tags=["projects"])
+def get_project(ctx: Ctx, user: User, project_id: UUID) -> projects.ProjectView:
+    with ctx.transaction() as session:
+        return projects.get(session, user, project_id)
+
+
+@router.patch("/projects/{project_id}", tags=["projects"])
+def rename_project(ctx: Ctx, user: User, project_id: UUID, body: projects.ProjectRequest) -> projects.ProjectView:
+    with ctx.transaction() as session:
+        return projects.rename(session, user, project_id, body)
+
+
+@router.get("/projects/{project_id}/collaborators", tags=["projects"])
+def list_collaborators(ctx: Ctx, user: User, project_id: UUID) -> list[projects.CollaboratorView]:
+    with ctx.transaction() as session:
+        return projects.collaborators(session, user, project_id)
+
+
+@router.put("/projects/{project_id}/collaborators/{user_id}", status_code=204, tags=["projects"])
+def change_collaborator(
+    ctx: Ctx, user: User, project_id: UUID, user_id: UUID, body: projects.CollaboratorRequest
+) -> None:
+    with ctx.transaction() as session:
+        projects.set_role(session, user, project_id, user_id, body)
+
+
+@router.delete("/projects/{project_id}/collaborators/{user_id}", status_code=204, tags=["projects"])
+def remove_collaborator(ctx: Ctx, user: User, project_id: UUID, user_id: UUID) -> None:
+    """The owner removes a collaborator. Collaborators may remove themselves."""
+    with ctx.transaction() as session:
+        projects.remove(session, user, project_id, user_id)
+
+
+@router.get("/projects/{project_id}/invitations", tags=["projects"])
+def list_project_invitations(ctx: Ctx, user: User, project_id: UUID) -> list[projects.InvitationView]:
+    with ctx.transaction() as session:
+        return projects.invitations(session, user, project_id)
+
+
+@router.post("/projects/{project_id}/invitations", status_code=201, tags=["projects"])
+def invite_collaborator(
+    ctx: Ctx, core: Services, user: User, project_id: UUID, body: projects.InvitationRequest
+) -> projects.InvitationView:
+    _spend(ctx, core, "invitation", str(user.user_id))
+    with ctx.transaction() as session:
+        return projects.invite(session, user, project_id, body)
+
+
+@router.delete("/projects/{project_id}/invitations/{invitation_id}", status_code=204, tags=["projects"])
+def withdraw_invitation(ctx: Ctx, user: User, project_id: UUID, invitation_id: UUID) -> None:
+    with ctx.transaction() as session:
+        projects.withdraw(session, user, project_id, invitation_id)
+
+
+@router.get("/invitations", tags=["projects"])
+def list_my_invitations(ctx: Ctx, user: User) -> list[projects.MyInvitation]:
+    with ctx.transaction() as session:
+        return projects.my_invitations(session, user)
+
+
+@router.post("/invitations/{invitation_id}/accept", status_code=204, tags=["projects"])
+def accept_invitation(ctx: Ctx, user: User, invitation_id: UUID) -> None:
+    with ctx.transaction() as session:
+        projects.answer(session, user, invitation_id, accept=True)
+
+
+@router.post("/invitations/{invitation_id}/decline", status_code=204, tags=["projects"])
+def decline_invitation(ctx: Ctx, user: User, invitation_id: UUID) -> None:
+    with ctx.transaction() as session:
+        projects.answer(session, user, invitation_id, accept=False)
 
 
 # --- administration ---------------------------------------------------------------------------------------------------
@@ -400,7 +489,14 @@ def verify_developer(
     ctx: Ctx, admin: Administrator, user_id: UUID, body: accounts.VerificationRequest
 ) -> accounts.DeveloperView:
     with ctx.transaction() as session:
-        return accounts.verify_developer(session, admin.user_id, user_id, body)
+        return accounts.verify_developer(session, admin, user_id, body)
+
+
+@router.get("/admin/developers/{user_id}/verifications", tags=["admin"])
+def get_verifications(ctx: Ctx, admin: Administrator, user_id: UUID) -> list[accounts.VerificationView]:
+    """Every decision about this developer, newest first, with the evidence and who decided."""
+    with ctx.transaction() as session:
+        return accounts.verifications(session, admin, user_id)
 
 
 # --- for the other modules --------------------------------------------------------------------------------------------
@@ -414,3 +510,12 @@ def verify_developer(
 def get_github_token(ctx: Ctx, core: Services, user_id: UUID) -> accounts.GithubToken:
     with ctx.transaction() as session:
         return accounts.github_token(session, core.settings, user_id)
+
+
+@router.post(
+    "/internal/projects/{project_id}/access", tags=["internal"], dependencies=[Depends(_artifacts_service), NoStore]
+)
+def check_project_access(ctx: Ctx, user: User, project_id: UUID) -> projects.ProjectAccess:
+    """Ask before every upload or import, with the person's own token. Go ahead only when `can_edit` is true."""
+    with ctx.transaction() as session:
+        return projects.access(session, user.user_id, project_id)

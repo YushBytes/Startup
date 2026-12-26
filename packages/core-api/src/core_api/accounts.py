@@ -3,9 +3,11 @@
 import base64
 import hashlib
 import logging
+import re
 import secrets
+import unicodedata
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal, Self, cast
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -16,7 +18,20 @@ from cryptography.fernet import Fernet, InvalidToken
 from event_contracts.payloads import Code, UserRef, UserStatusChanged
 from platform_ops import audit, outbox
 from platform_ops.ports import Principal, Role
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, HttpUrl, SecretStr, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    EmailStr,
+    Field,
+    HttpUrl,
+    SecretStr,
+    StringConstraints,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -24,8 +39,11 @@ from sqlalchemy.orm import Session
 
 from core_api import mfa, security
 from core_api.models import (
+    Collaborator,
     DeveloperProfile,
     GithubLink,
+    Invitation,
+    Project,
     Suspension,
     User,
     VerificationRecord,
@@ -50,7 +68,61 @@ class SecretRequest(Request):
 Email = Annotated[EmailStr, AfterValidator(str.lower), Field(max_length=254)]
 MfaCode = Annotated[SecretStr, Field(max_length=64, description="From the authenticator app, or a recovery code")]
 Password = Annotated[SecretStr, Field(min_length=12, max_length=256)]
-Username = Annotated[str, StringConstraints(pattern=r"^[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$")]
+
+
+def _lower(value: Any) -> Any:
+    return value.strip().lower() if isinstance(value, str) else value
+
+
+def _not_reserved(name: str) -> str:
+    if name in RESERVED:
+        raise ValueError("is reserved")
+    return name
+
+
+# Names that visitors would take for the platform itself.
+RESERVED = frozenset(
+    {
+        "admin", "administrator", "api", "help", "mod", "moderator", "official", "root", "security", "staff", "startup",
+        "support", "system", "team",
+    }
+)  # fmt: skip
+Username = Annotated[str, BeforeValidator(_lower), StringConstraints(pattern=r"^[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$")]
+
+
+def _plain(value: str) -> str:
+    """Refuse invisible characters, which can reverse or hide text. The two joiners are part of some scripts."""
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Co", "Cs") and c not in "\n\u200c\u200d" for c in value):
+        raise ValueError("must not contain control or invisible characters")
+    return value
+
+
+def _one_line(value: str) -> str:
+    if "\n" in value:
+        raise ValueError("must be one line")
+    return value
+
+
+Text = Annotated[str, AfterValidator(_plain)]
+Line = Annotated[Text, AfterValidator(_one_line)]
+
+
+def _safe(url: HttpUrl) -> HttpUrl:
+    """Links are shown to visitors. The API never opens them."""
+    named = re.search(r"\.[a-z][a-z0-9-]*$", url.host or "")  # not an IP address or a local name
+    if url.scheme != "https" or url.username or url.password or url.port != 443 or not named:
+        raise ValueError("must be an https address of a public website, without a user name or port")
+    return url
+
+
+Link = Annotated[HttpUrl, Field(max_length=300), AfterValidator(_safe)]
+SOCIAL_HOSTS = {
+    "github": ("github.com",),
+    "gitlab": ("gitlab.com",),
+    "linkedin": ("linkedin.com",),
+    "x": ("x.com", "twitter.com"),
+    "youtube": ("youtube.com",),
+}
 
 
 class RegisterRequest(SecretRequest):
@@ -155,24 +227,76 @@ class MfaResetRequest(Request):
     reason: str = Field(min_length=3, max_length=500, description="How you made sure who is asking")
 
 
+class SocialLinks(Request):
+    github: Link | None = None
+    gitlab: Link | None = None
+    linkedin: Link | None = None
+    x: Link | None = None
+    youtube: Link | None = None
+
+    @field_validator("*")
+    @classmethod
+    def _own_site(cls, value: HttpUrl | None, info: ValidationInfo) -> HttpUrl | None:
+        """A link labelled GitHub leads to GitHub."""
+        hosts = SOCIAL_HOSTS[info.field_name or ""]
+        if value and (value.host or "").removeprefix("www.") not in hosts:
+            raise ValueError(f"must be a link to {hosts[0]}")
+        return value
+
+
 class ProfileRequest(Request):
     username: Username
-    display_name: str = Field(min_length=1, max_length=80)
-    bio: str = Field(default="", max_length=2000)
-    links: list[Annotated[HttpUrl, Field(max_length=300)]] = Field(default=[], max_length=10)
+    display_name: Annotated[Line, Field(min_length=1, max_length=80)]
+    headline: Annotated[Line, Field(max_length=120, description="Profession, for example Backend engineer")] = ""
+    bio: Annotated[Text, Field(max_length=2000)] = ""
+    portfolio_url: Link | None = None
+    social_links: SocialLinks = SocialLinks()
+    links: list[Link] = Field(default=[], max_length=10)
     is_public: bool = True
 
+    @field_validator("username")
+    @classmethod
+    def _free_to_use(cls, value: str) -> str:
+        return _not_reserved(value)
 
-class DeveloperView(BaseModel):
+
+class Profile(BaseModel):
+    """Written by the developer. Nobody has checked it."""
+
     model_config = ConfigDict(from_attributes=True)
 
     user_id: UUID
     username: str
     display_name: str
+    headline: str
     bio: str
+    portfolio_url: str | None
+    social_links: dict[str, str]
     links: list[str]
+
+
+class DeveloperView(Profile):
+    """What the developer sees."""
+
     is_public: bool
     verification: Literal["unverified", "verified", "rejected"]
+
+
+Method = Literal["domain", "code_host", "portfolio"]
+
+
+class VerifiedClaim(BaseModel):
+    """Staff checked that the developer controls this link. It says nothing about who they are."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    method: Method
+    claim: str
+    decided_at: datetime
+
+
+class PublicDeveloper(Profile):
+    verified: VerifiedClaim | None
 
 
 class Me(BaseModel):
@@ -197,9 +321,31 @@ class StatusRequest(Request):
 
 
 class VerificationRequest(Request):
+    result: Literal["unverified", "verified", "rejected"] = Field(description="unverified takes a verification back")
+    method: Method = Field(description="What was checked: control of a domain, a code host account or another page")
+    claim: Link | None = Field(default=None, description="The link on the profile that was checked")
+    evidence: Annotated[Text, Field(min_length=3, max_length=2000)] = Field(
+        description="Where the proof can be seen. Never identity documents or secrets"
+    )
+
+    @model_validator(mode="after")
+    def _names_the_link(self) -> Self:
+        if self.result == "verified" and self.claim is None:
+            raise ValueError("a verification needs the claim that was checked")
+        return self
+
+
+class VerificationView(BaseModel):
+    """For administrators only."""
+
+    model_config = ConfigDict(from_attributes=True)
+
     result: Literal["unverified", "verified", "rejected"]
-    method: Code
-    evidence: str = Field(min_length=3, max_length=2000)
+    method: str
+    claim: str | None
+    evidence: str
+    decided_by: UUID
+    decided_at: datetime
 
 
 class GithubStart(BaseModel):
@@ -549,16 +695,32 @@ def me(session: Session, user: Principal) -> Me:
 # --- developers -------------------------------------------------------------------------------------------------------
 
 
+def _shown_links(profile: DeveloperProfile) -> set[str]:
+    return {*profile.links, *profile.social_links.values(), *filter(None, [profile.portfolio_url])}
+
+
+def _last_check(session: Session, user_id: UUID) -> VerificationRecord | None:
+    query = select(VerificationRecord).where(VerificationRecord.user_id == user_id)
+    return session.scalars(query.order_by(VerificationRecord.decided_at.desc()).limit(1)).first()
+
+
 def save_profile(session: Session, user_id: UUID, r: ProfileRequest) -> DeveloperView:
     require_verified_email(session, user_id)
-    values = r.model_dump(mode="json")
+    values = r.model_dump(mode="json") | {"social_links": r.social_links.model_dump(mode="json", exclude_none=True)}
     profile = session.get(DeveloperProfile, user_id, with_for_update=True)
     if profile is None:
         profile = DeveloperProfile(user_id=user_id, **values)
         session.add(profile)
     else:
+        renamed = (profile.username, profile.display_name) != (r.username, r.display_name)
         for name, value in values.items():
             setattr(profile, name, value)
+        if profile.verification == "verified":
+            checked = _last_check(session, user_id)
+            if renamed or checked is None or checked.claim not in _shown_links(profile):
+                # Otherwise someone could be checked under one name and link, and then show others.
+                profile.verification = "unverified"
+                _verification_changed(session, user_id, user_id, "verified", "unverified", "checked details changed")
     try:
         session.flush()
     except IntegrityError:
@@ -566,36 +728,60 @@ def save_profile(session: Session, user_id: UUID, r: ProfileRequest) -> Develope
     return DeveloperView.model_validate(profile)
 
 
-def developer(session: Session, username: str) -> DeveloperView:
+def developer(session: Session, username: str) -> PublicDeveloper:
+    """What anyone may see. A rejected or withdrawn verification is not shown: it looks like none."""
     profile = session.scalar(
         select(DeveloperProfile)
         .join(User, User.user_id == DeveloperProfile.user_id)
-        .where(DeveloperProfile.username == username, DeveloperProfile.is_public, User.status == "active")
+        .where(DeveloperProfile.username == _lower(username), DeveloperProfile.is_public, User.status == "active")
     )
     if profile is None:
         raise ProblemError(404, "not_found", "The developer was not found.")
-    return DeveloperView.model_validate(profile)
+    checked = _last_check(session, profile.user_id) if profile.verification == "verified" else None
+    return PublicDeveloper(
+        **Profile.model_validate(profile).model_dump(),
+        verified=VerifiedClaim.model_validate(checked) if checked and checked.claim else None,
+    )
 
 
-def verify_developer(session: Session, admin: UUID, user_id: UUID, r: VerificationRequest) -> DeveloperView:
+def _verification_changed(session: Session, actor: UUID, user_id: UUID, old: str, new: str, reason: str) -> None:
+    audit.record(
+        session,
+        audit.Action.DEVELOPER_VERIFICATION_CHANGED,
+        actor=actor,
+        target_type="user",
+        target_id=user_id,
+        reason=reason,
+        details={"from": old, "to": new},
+    )
+
+
+def verify_developer(session: Session, admin: Principal, user_id: UUID, r: VerificationRequest) -> DeveloperView:
+    if not admin.is_administrator:
+        raise ProblemError(403, "forbidden", "Only administrators verify developers.")
+    if admin.user_id == user_id:
+        raise ProblemError(403, "conflict_of_interest", "Someone else must verify you.")
     profile = session.get(DeveloperProfile, user_id, with_for_update=True)
     if profile is None:
         raise ProblemError(404, "not_found", "The developer was not found.")
-    if admin == user_id:
-        raise ProblemError(403, "conflict_of_interest", "Someone else must verify you.")
-    session.add(VerificationRecord(user_id=user_id, decided_by=admin, **r.model_dump()))
-    audit.record(
-        session,
-        audit.Action.ADMIN_OVERRIDE,
-        actor=admin,
-        target_type="user",
-        target_id=user_id,
-        reason=f"developer verification: {r.method}",
-        details={"from": profile.verification, "to": r.result},
-    )
+    if r.result == "verified":
+        if get_user(session, user_id).status != "active":
+            raise ProblemError(409, "account_not_active", "Only active accounts can be verified.")
+        if str(r.claim) not in _shown_links(profile):
+            raise ProblemError(409, "claim_not_shown", "The profile does not show this link now. Check it again.")
+    session.add(VerificationRecord(user_id=user_id, decided_by=admin.user_id, **r.model_dump(mode="json")))
+    _verification_changed(session, admin.user_id, user_id, profile.verification, r.result, r.method)
     profile.verification = r.result
     session.flush()
     return DeveloperView.model_validate(profile)
+
+
+def verifications(session: Session, admin: Principal, user_id: UUID) -> list[VerificationView]:
+    if not admin.is_administrator:
+        raise ProblemError(403, "forbidden", "Only administrators see the evidence.")
+    query = select(VerificationRecord).where(VerificationRecord.user_id == user_id)
+    rows = session.scalars(query.order_by(VerificationRecord.decided_at.desc()))
+    return [VerificationView.model_validate(row) for row in rows]
 
 
 # --- administration ---------------------------------------------------------------------------------------------------
@@ -697,15 +883,22 @@ def erase(session: Session, user_id: UUID, module: str, required: frozenset[str]
     user.erased_modules = sorted({*user.erased_modules, module})
     if not required <= set(user.erased_modules):
         return
+    # shortcut: nothing can be published or sold yet, so projects may go. Phase 4 has to keep what customers bought.
+    session.execute(delete(Project).where(Project.owner_id == user_id))
+    session.execute(delete(Collaborator).where(Collaborator.user_id == user_id))
+    session.execute(delete(Invitation).where(Invitation.user_id == user_id))
     session.execute(delete(GithubLink).where(GithubLink.user_id == user_id))
     mfa.disable(session, user_id)
     security.revoke(session, user_id)
     session.execute(
         update(DeveloperProfile)
         .where(DeveloperProfile.user_id == user_id)
-        .values(username=f"deleted-{user_id}", display_name="Deleted developer", bio="", links=[], is_public=False)
+        .values(username=f"deleted-{user_id}", display_name="Deleted developer", is_public=False)
+        .values(headline="", bio="", portfolio_url=None, social_links={}, links=[], verification="unverified")
     )
-    session.execute(update(VerificationRecord).where(VerificationRecord.user_id == user_id).values(evidence=""))
+    session.execute(
+        update(VerificationRecord).where(VerificationRecord.user_id == user_id).values(evidence="", claim=None)
+    )
     user.status, user.email, user.password_hash = "erased", None, None
     user.staff_role, user.email_verified_at = None, None
     audit.record(

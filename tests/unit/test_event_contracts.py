@@ -8,9 +8,7 @@ from pydantic import ValidationError
 
 
 def project_event() -> EventEnvelope:
-    return new_event(
-        "project.created", ProjectRef(project_id=uuid4(), owner_id=uuid4()), correlation_id=uuid4()
-    )
+    return new_event("project.created", ProjectRef(project_id=uuid4(), owner_id=uuid4()), correlation_id=uuid4())
 
 
 def test_event_survives_a_json_round_trip() -> None:
@@ -31,9 +29,7 @@ def test_unknown_event_and_version_are_refused() -> None:
 
 def test_subclass_payload_is_refused() -> None:
     # ProjectStatusChanged is a ProjectRef, but would leak extra fields into project.created.
-    payload = ProjectStatusChanged(
-        project_id=uuid4(), owner_id=uuid4(), from_status="draft", to_status="submitted"
-    )
+    payload = ProjectStatusChanged(project_id=uuid4(), owner_id=uuid4(), from_status="draft", to_status="submitted")
     with pytest.raises(EventContractError, match="needs ProjectRef"):
         new_event("project.created", payload, correlation_id=uuid4())
 

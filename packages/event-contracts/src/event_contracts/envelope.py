@@ -46,9 +46,7 @@ def new_event(
     """Build an event. The producer comes from the catalogue, so a module cannot mislabel itself."""
     spec = _spec(event_type, version)
     if type(payload) is not spec.payload:
-        raise EventContractError(
-            f"{event_type} v{version} needs {spec.payload.__name__}, got {type(payload).__name__}"
-        )
+        raise EventContractError(f"{event_type} v{version} needs {spec.payload.__name__}, got {type(payload).__name__}")
     return EventEnvelope(
         event_id=event_id or uuid4(),
         event_type=event_type,
@@ -65,9 +63,7 @@ def parse_payload[P: Payload](event: EventEnvelope, expected: type[P]) -> P:
     """Validate a received payload, ignoring fields added after this consumer was written."""
     spec = _spec(event.event_type, event.schema_version)
     if spec.payload is not expected:
-        raise EventContractError(
-            f"{event.event_type} carries {spec.payload.__name__}, not {expected.__name__}"
-        )
+        raise EventContractError(f"{event.event_type} carries {spec.payload.__name__}, not {expected.__name__}")
     try:
         return expected.model_validate(event.payload, extra="ignore")
     except ValidationError as exc:

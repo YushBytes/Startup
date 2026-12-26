@@ -15,6 +15,6 @@ start tests uv run --no-sync pytest -q "$@"
 status=0
 for name in lint format types tests; do
   if wait "${pids[$name]}"; then echo "ok   $name"; else echo "FAIL $name"; status=1; fi
-  if [[ $name == tests || $status -ne 0 ]]; then tail -n 60 "$logs/$name"; fi
+  if [[ $name == tests || $status -ne 0 ]]; then tail -n 40 "$logs/$name"; fi
 done
 exit $status

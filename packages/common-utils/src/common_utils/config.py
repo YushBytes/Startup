@@ -28,8 +28,7 @@ class Settings(BaseSettings):
             weak = [
                 name
                 for name in type(self).model_fields
-                if isinstance(value := getattr(self, name), SecretStr)
-                and LOCAL_MARKER in value.get_secret_value()
+                if isinstance(value := getattr(self, name), SecretStr) and LOCAL_MARKER in value.get_secret_value()
             ]
             if weak:
                 raise ValueError(f"local-only secrets are not allowed in {self.app_env}: {', '.join(weak)}")

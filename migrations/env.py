@@ -3,6 +3,7 @@ from common_utils.config import get_settings
 from common_utils.db import Base, make_engine
 
 # Import every module that defines tables, so autogenerate and the drift check can see them.
+from platform_ops import models  # noqa: F401
 
 
 def run() -> None:

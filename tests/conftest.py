@@ -4,7 +4,7 @@ from collections.abc import Iterator
 import pytest
 from alembic import command
 from alembic.config import Config
-from common_utils.db import make_engine
+from common_utils.db import Base, make_engine
 from sqlalchemy import Engine, create_engine, make_url, text
 
 ADMIN_URL = os.environ.get(
@@ -35,3 +35,12 @@ def engine(alembic_config: Config) -> Iterator[Engine]:
     engine = make_engine(TEST_URL, pool_size=20)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture
+def db(engine: Engine) -> Iterator[Engine]:
+    """An empty database. Tests commit for real, because workers use their own connections."""
+    yield engine
+    tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
+    with engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))

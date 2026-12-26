@@ -33,7 +33,13 @@ counsel**, along with the points at the end. A test fails if a table is missing 
 | `github_links` | Credentials | GitHub ID, login, encrypted token | Until unlinked or erasure |
 | `developer_profiles` | Public | Username, name, headline, bio, links | Until erasure |
 | `developer_verifications` | Confidential | Who verified a developer, how, the checked link and the evidence | Link and evidence until erasure |
-| `projects` | Confidential | Owner and title | The title until the owner's erasure, or until the last collaborator leaves if that is later. The row stays with an ID that leads to an empty account |
+| `projects` | Public once published, confidential before | Owner, address, text, status and settings | The text until the owner's erasure, or until the last collaborator leaves if that is later. The row stays with an ID that leads to an empty account |
+| `submissions` | Confidential | What was sent for review, the reviewer, the decision, the note and what was checked | Text, note and evidence as long as the project's text. The row is not deleted |
+| `artifact_reports` | Internal | Checksums and check results of files from Person 3; no file contents | Not deleted |
+| `project_restrictions` | Confidential | Which moderation decision took a project down; IDs and states only | Not deleted, like `moderation_decisions` |
+| `analysis_runs` | Internal | Which AI run read which version of a project | As long as the project's text |
+| `proposals` | Confidential | Text suggested by AI, its evidence, and who accepted it | As long as the project's text |
+| `clarification_questions` | Confidential | Questions by the AI and the developer's answers | As long as the project's text |
 | `project_collaborators` | Confidential | Who works on a project, and their role | Until removed or erasure |
 | `project_invitations` | Confidential | Open invitations | Until answered or withdrawn; expired ones until the next invitation for the project, or erasure |
 

@@ -22,10 +22,18 @@ import needs a GitHub App. We decide that together.
 Before every upload or import, call `POST /internal/projects/{project_id}/access` with your service key **and the person's own bearer
 token**. Go ahead only when `can_edit` is true, and ask every time. See [projects and teams](../p1/projects.md).
 
+Report every file and every check with `PUT /internal/projects/{project_id}/files/{artifact_id}`. Without a passed scan, a project with a
+file cannot be published. See [results](../p1/publishing.md#for-person-3-results).
+
+## Person 2: AI
+
+Read with `GET` and answer with `POST /internal/projects/{project_id}/analysis`. The owner has to allow it first. See
+[suggestions](../p1/publishing.md#for-person-2-suggestions).
+
 ## Not here yet
 
-The [Phase 1 proposals](https://github.com/YushBytes/Startup/blob/efa2f6acf3d8b1ec69e3dcb85c6bea3764fc92a0/docs/contracts/core-http.md)
-for AI suggestions, technical results and access checks still stand. Their routes come with later phases.
+The [Phase 1 proposal](https://github.com/YushBytes/Startup/blob/efa2f6acf3d8b1ec69e3dcb85c6bea3764fc92a0/docs/contracts/core-http.md)
+for access to downloads still stands. Its route comes with entitlements.
 
 ## Routes
 
@@ -56,10 +64,14 @@ for AI suggestions, technical results and access checks still stand. Their route
 | POST | `/api/v1/me/github/finish` | Signed in | `GithubCallback` | - |
 | DELETE | `/api/v1/me/github` | Signed in | - | - |
 | GET | `/api/v1/developers/{username}` | Anyone | - | `PublicDeveloper` |
+| GET | `/api/v1/catalogue` | Anyone | - | `Catalogue` |
+| GET | `/api/v1/catalogue/taxonomy` | Anyone | - | `Taxonomy` |
+| GET | `/api/v1/catalogue/{slug}` | Anyone | - | `ProjectPage` |
 | POST | `/api/v1/projects` | Signed in | `ProjectRequest` | `ProjectView` |
 | GET | `/api/v1/projects` | Signed in | - | list of `ProjectView` |
 | GET | `/api/v1/projects/{project_id}` | Signed in | - | `ProjectView` |
-| PATCH | `/api/v1/projects/{project_id}` | Signed in | `ProjectRequest` | `ProjectView` |
+| PATCH | `/api/v1/projects/{project_id}` | Signed in | `ProjectPatch` | `ProjectView` |
+| DELETE | `/api/v1/projects/{project_id}/pending-changes` | Signed in | - | `ProjectView` |
 | GET | `/api/v1/projects/{project_id}/collaborators` | Signed in | - | list of `CollaboratorView` |
 | PUT | `/api/v1/projects/{project_id}/collaborators/{user_id}` | Signed in | `CollaboratorRequest` | - |
 | DELETE | `/api/v1/projects/{project_id}/collaborators/{user_id}` | Signed in | - | - |
@@ -69,11 +81,29 @@ for AI suggestions, technical results and access checks still stand. Their route
 | GET | `/api/v1/invitations` | Signed in | - | list of `MyInvitation` |
 | POST | `/api/v1/invitations/{invitation_id}/accept` | Signed in | - | - |
 | POST | `/api/v1/invitations/{invitation_id}/decline` | Signed in | - | - |
+| GET | `/api/v1/projects/{project_id}/files` | Signed in | - | list of `ReportView` |
+| GET | `/api/v1/projects/{project_id}/suggestions` | Signed in | - | `Suggestions` |
+| POST | `/api/v1/projects/{project_id}/proposals/{proposal_id}/decision` | Signed in | `ProposalDecision` | `ProposalView` |
+| POST | `/api/v1/projects/{project_id}/questions/{question_id}/answer` | Signed in | `AnswerRequest` | `QuestionView` |
+| GET | `/api/v1/projects/{project_id}/submissions` | Signed in | - | list of `SubmissionView` |
+| POST | `/api/v1/projects/{project_id}/submissions` | Signed in | `SubmitRequest` | `SubmissionView` |
+| POST | `/api/v1/projects/{project_id}/withdraw` | Signed in | - | `SubmissionView` |
+| POST | `/api/v1/projects/{project_id}/publish` | Signed in | - | `SubmissionView` |
+| POST | `/api/v1/projects/{project_id}/archive` | Signed in | - | `ProjectView` |
+| POST | `/api/v1/projects/{project_id}/restore` | Signed in | - | `ProjectView` |
+| GET | `/api/v1/submissions` | Moderator | - | list of `StaffSubmission` |
+| GET | `/api/v1/submissions/{submission_id}` | Moderator | - | `SubmissionDetail` |
+| POST | `/api/v1/submissions/{submission_id}/start-review` | Moderator | - | `StaffSubmission` |
+| POST | `/api/v1/submissions/{submission_id}/decision` | Moderator | `DecisionRequest` | `StaffSubmission` |
 | PUT | `/api/v1/admin/users/{user_id}/role` | Administrator | `RoleRequest` | - |
 | POST | `/api/v1/admin/users/{user_id}/mfa/reset` | Administrator | `MfaResetRequest` | - |
 | PUT | `/api/v1/admin/users/{user_id}/status` | Administrator | `StatusRequest` | - |
 | GET | `/api/v1/admin/moderation/decisions/{decision_id}/enforcement` | Administrator | - | `Enforcement` |
+| PUT | `/api/v1/admin/projects/{project_id}/status` | Administrator | `ProjectStatusRequest` | - |
 | POST | `/api/v1/admin/developers/{user_id}/verification` | Administrator | `VerificationRequest` | `DeveloperView` |
 | GET | `/api/v1/admin/developers/{user_id}/verifications` | Administrator | - | list of `VerificationView` |
 | GET | `/api/v1/internal/users/{user_id}/github-token` | Artifact service | - | `GithubToken` |
 | POST | `/api/v1/internal/projects/{project_id}/access` | Artifact service + signed in | - | `ProjectAccess` |
+| PUT | `/api/v1/internal/projects/{project_id}/files/{artifact_id}` | Artifact service | `Report` | `ReportView` |
+| GET | `/api/v1/internal/projects/{project_id}/analysis` | AI service | - | `AnalysisContext` |
+| POST | `/api/v1/internal/projects/{project_id}/analysis` | AI service | `Analysis` | `Suggestions` |

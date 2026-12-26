@@ -41,7 +41,7 @@ def overturn(target: Person, other: Person, decision: str) -> None:
 
 def state(admin: Person, decision: str) -> tuple[str, str, str]:
     found = admin.get(f"/admin/moderation/decisions/{decision}/enforcement")
-    return found["step"], found["state"], found["account_status"]
+    return found["step"], found["state"], found["target_status"]
 
 
 def notices(db: Engine, person: Person) -> list[str]:
@@ -77,12 +77,12 @@ def test_a_decision_suspends_the_account_ends_sessions_and_then_tells_the_person
     asha = world.person("asha", "moderator", developer=True)
     decision = decide(world, admin, asha)
     # Decided, but not carried out: nothing may say otherwise.
-    assert state(admin, decision) == ("suspend", "pending", "active")
+    assert state(admin, decision) == ("apply", "pending", "active")
     assert "moderator" in asha.get("/me")["roles"]
     assert notices(db, asha) == []
 
     world.work()
-    assert state(admin, decision) == ("suspend", "completed", "suspended")
+    assert state(admin, decision) == ("apply", "completed", "suspended")
     asha.get("/me", expect=401)
     assert world.client.get("/api/v1/developers/asha").status_code == 404
     assert len(notices(db, asha)) == 1 and notices(db, asha)[0].startswith(SUSPENDED)
@@ -146,7 +146,7 @@ def test_a_decision_by_someone_who_lost_the_role_is_not_carried_out(world: World
     decision = decide(world, admin, asha)
     world.change_user(admin, staff_role=None)
     drain(db, world._consumers)
-    assert state(second, decision) == ("suspend", "failed", "active")
+    assert state(second, decision) == ("apply", "failed", "active")
     assert notices(db, asha) == []
 
 
@@ -169,7 +169,7 @@ def test_repeated_events_change_nothing_more(world: World, db: Engine) -> None:
 
     overturn(world.sign_in(asha.id, asha.email), second, decision)
     world.work()
-    assert state(admin, decision) == ("reinstate", "completed", "active")
+    assert state(admin, decision) == ("reverse", "completed", "active")
     again()  # an old event must not suspend a person who won their appeal
     assert world.user(asha).status == "active"
     assert (len(notices(db, asha)), len(status_changes(admin, asha))) == (2, 2)
@@ -188,7 +188,7 @@ def test_two_workers_with_copies_of_one_decision_suspend_once(world: World, db: 
     with ThreadPoolExecutor(4) as pool:
         assert all(pool.map(lambda _: process_one(db, core), range(4)))
     world.work()
-    assert state(admin, decision) == ("suspend", "completed", "suspended")
+    assert state(admin, decision) == ("apply", "completed", "suspended")
     assert (len(notices(db, asha)), len(status_changes(admin, asha))) == (1, 1)
 
 
@@ -204,7 +204,7 @@ def test_a_failure_undoes_everything_and_can_be_retried(
     with monkeypatch.context() as patch:
         patch.setattr(notifications, "notify", broken)
         drain(db, [c for c in world._consumers if c.name == "core"])
-        assert state(admin, decision) == ("suspend", "pending", "active")
+        assert state(admin, decision) == ("apply", "pending", "active")
         assert deliveries(db)[0][0] == "pending" and deliveries(db)[0][1]
         asha.get("/me")  # the session still works, because nothing happened
         assert status_changes(admin, asha) == []
@@ -212,14 +212,14 @@ def test_a_failure_undoes_everything_and_can_be_retried(
         for _ in range(core.max_attempts - 1):
             make_due(db)
             assert process_one(db, core)
-        assert state(admin, decision) == ("suspend", "failed", "active")
+        assert state(admin, decision) == ("apply", "failed", "active")
     drain(db, world._consumers)
     assert notices(db, asha) == []
 
     with Session(db) as session, session.begin():
         assert outbox.requeue_dead(session, "core") == 1  # what `platform-ops requeue` does
     world.work()
-    assert state(admin, decision) == ("suspend", "completed", "suspended")
+    assert state(admin, decision) == ("apply", "completed", "suspended")
     assert len(notices(db, asha)) == 1
 
 
@@ -262,7 +262,7 @@ def test_an_appeal_that_arrives_first_wins(world: World, db: Engine) -> None:
     drain(db, world._consumers)
     make_due(db)
     world.work()
-    assert state(admin, decision) == ("reinstate", "completed", "active")
+    assert state(admin, decision) == ("reverse", "completed", "active")
     assert not any(SUSPENDED in body for body in notices(db, asha))
     assert status_changes(admin, asha) == []
 
@@ -274,8 +274,8 @@ def test_closed_accounts(world: World, db: Engine) -> None:
     asha.post("/me/deactivate", {"current_password": PASSWORD}, 204)
     ravi.post("/me/delete", {"current_password": PASSWORD}, 202)
     world.work()
-    assert state(admin, paused) == ("suspend", "completed", "suspended")  # pausing the account was no way out
-    assert state(admin, leaving) == ("suspend", "not_applied", "erased")
+    assert state(admin, paused) == ("apply", "completed", "suspended")  # pausing the account was no way out
+    assert state(admin, leaving) == ("apply", "not_applied", "erased")
     assert notices(db, ravi) == []
     overturn(world.sign_in(asha.id, asha.email), second, paused)
     world.work()
@@ -289,3 +289,100 @@ def test_without_person_1s_consumer_nobody_is_told(world: World, db: Engine) -> 
     register(db, notifier)
     drain(db, notifier)
     assert (world.user(asha).status, notices(db, asha)) == ("active", [])
+
+
+# --- projects ---------------------------------------------------------------------------------------------------------
+
+
+def decide_project(world: World, admin: Person, project_id: str, action: str) -> str:
+    body = {"target_type": "project", "target_id": project_id, "reason_code": "malware", "details": "Bad."}
+    world.person(f"reporter-{uuid4().hex[:8]}").post("/reports", body, 201)
+    case = next(c["case_id"] for c in admin.get("/moderation/cases") if c["target_id"] == project_id)
+    admin.post(f"/moderation/cases/{case}/assign")
+    decided = {"action": action, "reason_code": "malware", "note": "Seen"}
+    found: str = admin.post(f"/moderation/cases/{case}/decision", decided, 201)["decision"]["decision_id"]
+    return found
+
+
+def project_status(owner: Person, project_id: str) -> str:
+    found: str = owner.get(f"/projects/{project_id}")["status"]
+    return found
+
+
+def test_project_decisions_are_carried_out_then_announced_and_reversed(world: World, db: Engine) -> None:
+    mod, second = world.person("mod", "moderator"), world.person("second", "administrator")
+    asha = world.person("asha", developer=True)
+    project_id = world.live(asha, mod)
+    for action, down in (("suspend_project", "suspended"), ("request_changes", "changes_requested")):
+        decision = decide_project(world, mod, project_id, action)
+        assert project_status(asha, project_id) == "published"
+        told = len(notices(db, asha))
+        world.work()
+        assert (project_status(asha, project_id), state(second, decision)) == (down, ("apply", "completed", down))
+        assert len(notices(db, asha)) > told
+        assert world.client.get("/api/v1/catalogue/invoice-kit").status_code == 404
+        overturn(asha, second, decision)
+        world.work()
+        assert state(second, decision) == ("reverse", "completed", "published")
+        assert world.client.get("/api/v1/catalogue/invoice-kit").status_code == 200
+
+
+def test_a_project_stays_down_until_every_reason_is_lifted(world: World, db: Engine) -> None:
+    mod, second = world.person("mod", "moderator"), world.person("second", "administrator")
+    asha = world.person("asha", developer=True)
+    project_id = world.live(asha, mod)
+    changes = decide_project(world, mod, project_id, "request_changes")
+    world.work()
+    first = decide_project(world, mod, project_id, "suspend_project")
+    world.work()
+    later = decide_project(world, mod, project_id, "suspend_project")
+    world.work()
+    seen = []
+    for decision in (changes, first, later):  # the reversal of `changes` counts once the suspensions end
+        overturn(asha, second, decision)
+        world.work()
+        seen.append(project_status(asha, project_id))
+    assert seen == ["suspended", "suspended", "published"]
+
+
+def test_forged_and_repeated_project_events(world: World, db: Engine) -> None:
+    mod = world.person("mod", "moderator")
+    asha = world.person("asha", developer=True)
+    project_id, other = world.live(asha, mod), world.live(asha, mod, "Other Kit")
+    decision = decide_project(world, mod, project_id, "suspend_project")
+    world.work()
+    fields = {"decision_id": decision, "case_id": uuid4(), "target_type": "project"}
+    real = {**fields, "target_id": project_id, "action": "suspend_project", "reason_code": "malware"}
+    forged = [
+        real | {"target_id": other},
+        real | {"decision_id": uuid4(), "target_id": other},
+        real | {"action": "request_changes"},
+    ]
+    told = len(notices(db, asha))
+    publish(db, "moderation.case_decided", ModerationDecided.model_validate(real))
+    for values in forged:
+        publish(db, "moderation.case_decided", ModerationDecided.model_validate(values))
+    drain(db, world._consumers)
+    assert project_status(asha, other) == "published"
+    assert sorted(s for s, _ in deliveries(db)) == ["dead"] * 3 + ["done"] * 2
+    assert len(notices(db, asha)) == told
+
+
+def test_an_appeal_does_not_undo_what_the_owner_did_since(world: World) -> None:
+    mod, second = world.person("mod", "moderator"), world.person("second", "administrator")
+    asha = world.person("asha", developer=True)
+    project_id = world.live(asha, mod)
+    decision = decide_project(world, mod, project_id, "request_changes")
+    world.work()
+    asha.post(f"/projects/{project_id}/archive")
+    asha.post(f"/projects/{project_id}/restore")
+    overturn(asha, second, decision)
+    world.work()
+    assert project_status(asha, project_id) == "draft"
+
+
+def test_drafts_cannot_be_probed_by_reporting_them(world: World) -> None:
+    asha, visitor = world.person("asha", developer=True), world.person("visitor")
+    body = {"target_type": "project", "target_id": world.draft(asha), "reason_code": "abuse", "details": "?"}
+    unknown = visitor.post("/reports", body | {"target_id": str(uuid4())}, 404)
+    assert visitor.post("/reports", body, 404)["detail"] == unknown["detail"]

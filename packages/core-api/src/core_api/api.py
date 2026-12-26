@@ -13,12 +13,24 @@ from uuid import UUID
 
 import httpx2
 from common_utils.web import ProblemError
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, Response
-from platform_ops.api import Administrator, Ctx, Page, PageSize, User
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request, Response
+from platform_ops.api import Administrator, Ctx, Moderator, Page, PageSize, User
 from platform_ops.notifications import EmailSender
 from pydantic import SecretStr
 
-from core_api import accounts, breaches, enforcement, limits, mail, mfa, projects, security
+from core_api import (
+    accounts,
+    breaches,
+    catalogue,
+    enforcement,
+    evidence,
+    limits,
+    mail,
+    mfa,
+    projects,
+    publishing,
+    security,
+)
 from core_api.platform_adapter import bearer
 from core_api.settings import CoreSettings
 
@@ -45,6 +57,10 @@ def _check_key(sent: str, expected: SecretStr) -> None:
 
 def _artifacts_service(core: Services, x_service_key: Annotated[str, Header()] = "") -> None:
     _check_key(x_service_key, core.settings.artifacts_service_key)
+
+
+def _ai_service(core: Services, x_service_key: Annotated[str, Header()] = "") -> None:
+    _check_key(x_service_key, core.settings.ai_service_key)
 
 
 def _source(request: Request) -> str:
@@ -358,6 +374,23 @@ def get_developer(ctx: Ctx, username: str) -> accounts.PublicDeveloper:
         return accounts.developer(session, username)
 
 
+@router.get("/catalogue", tags=["catalogue"])
+def list_catalogue(ctx: Ctx, query: Annotated[catalogue.CatalogueQuery, Query()]) -> catalogue.Catalogue:
+    with ctx.transaction() as session:
+        return catalogue.catalogue(session, query)
+
+
+@router.get("/catalogue/taxonomy", tags=["catalogue"])
+def get_taxonomy() -> catalogue.Taxonomy:
+    return catalogue.Taxonomy()
+
+
+@router.get("/catalogue/{slug}", tags=["catalogue"])
+def get_catalogue_page(ctx: Ctx, slug: str) -> catalogue.ProjectPage:
+    with ctx.transaction() as session:
+        return catalogue.page(session, slug)
+
+
 # --- projects and their teams -----------------------------------------------------------------------------------------
 
 
@@ -382,9 +415,16 @@ def get_project(ctx: Ctx, user: User, project_id: UUID) -> projects.ProjectView:
 
 
 @router.patch("/projects/{project_id}", tags=["projects"])
-def rename_project(ctx: Ctx, user: User, project_id: UUID, body: projects.ProjectRequest) -> projects.ProjectView:
+def update_project(ctx: Ctx, user: User, project_id: UUID, body: projects.ProjectPatch) -> projects.ProjectView:
+    """Only the fields you send change. Changes to a published project wait in `pending_changes` for a review."""
     with ctx.transaction() as session:
-        return projects.rename(session, user, project_id, body)
+        return projects.patch(session, user, project_id, body)
+
+
+@router.delete("/projects/{project_id}/pending-changes", tags=["projects"])
+def discard_pending_changes(ctx: Ctx, user: User, project_id: UUID) -> projects.ProjectView:
+    with ctx.transaction() as session:
+        return projects.discard_changes(session, user, project_id)
 
 
 @router.get("/projects/{project_id}/collaborators", tags=["projects"])
@@ -447,6 +487,105 @@ def decline_invitation(ctx: Ctx, user: User, invitation_id: UUID) -> None:
         projects.answer(session, user, invitation_id, accept=False)
 
 
+# --- publishing -------------------------------------------------------------------------------------------------------
+
+
+@router.get("/projects/{project_id}/files", tags=["publishing"])
+def list_files(ctx: Ctx, user: User, project_id: UUID) -> list[evidence.ReportView]:
+    """What Person 3's checks found out about the project's files, newest first."""
+    with ctx.transaction() as session:
+        return evidence.reports(session, user, project_id)
+
+
+@router.get("/projects/{project_id}/suggestions", tags=["publishing"])
+def get_suggestions(ctx: Ctx, user: User, project_id: UUID) -> evidence.Suggestions:
+    with ctx.transaction() as session:
+        return evidence.suggestions(session, user, project_id)
+
+
+@router.post("/projects/{project_id}/proposals/{proposal_id}/decision", tags=["publishing"])
+def decide_proposal(
+    ctx: Ctx, user: User, project_id: UUID, proposal_id: UUID, body: evidence.ProposalDecision
+) -> evidence.ProposalView:
+    with ctx.transaction() as session:
+        return evidence.decide_proposal(session, user, project_id, proposal_id, body)
+
+
+@router.post("/projects/{project_id}/questions/{question_id}/answer", tags=["publishing"])
+def answer_question(
+    ctx: Ctx, user: User, project_id: UUID, question_id: UUID, body: evidence.AnswerRequest
+) -> evidence.QuestionView:
+    with ctx.transaction() as session:
+        return evidence.answer(session, user, project_id, question_id, body)
+
+
+@router.get("/projects/{project_id}/submissions", tags=["publishing"])
+def list_submissions(ctx: Ctx, user: User, project_id: UUID) -> list[publishing.SubmissionView]:
+    with ctx.transaction() as session:
+        return publishing.history(session, user, project_id)
+
+
+@router.post("/projects/{project_id}/submissions", status_code=201, tags=["publishing"])
+def submit_project(
+    ctx: Ctx, core: Services, user: User, project_id: UUID, body: publishing.SubmitRequest
+) -> publishing.SubmissionView:
+    _spend(ctx, core, "submission", str(user.user_id))
+    with ctx.transaction() as session:
+        return publishing.submit(session, core.settings, user, project_id, body)
+
+
+@router.post("/projects/{project_id}/withdraw", tags=["publishing"])
+def withdraw_submission(ctx: Ctx, user: User, project_id: UUID) -> publishing.SubmissionView:
+    with ctx.transaction() as session:
+        return publishing.withdraw(session, user, project_id)
+
+
+@router.post("/projects/{project_id}/publish", tags=["publishing"])
+def publish_project(ctx: Ctx, core: Services, user: User, project_id: UUID) -> publishing.SubmissionView:
+    with ctx.transaction() as session:
+        return publishing.publish(session, core.settings, user, project_id)
+
+
+@router.post("/projects/{project_id}/archive", tags=["publishing"])
+def archive_project(ctx: Ctx, user: User, project_id: UUID) -> projects.ProjectView:
+    with ctx.transaction() as session:
+        return publishing.archive(session, user, project_id)
+
+
+@router.post("/projects/{project_id}/restore", tags=["publishing"])
+def restore_project(ctx: Ctx, user: User, project_id: UUID) -> projects.ProjectView:
+    with ctx.transaction() as session:
+        return publishing.restore(session, user, project_id)
+
+
+@router.get("/submissions", tags=["publishing"])
+def list_review_queue(
+    ctx: Ctx, user: Moderator, status: publishing.ReviewStatus = "submitted", page: Page = 1, page_size: PageSize = 50
+) -> list[publishing.StaffSubmission]:
+    with ctx.transaction() as session:
+        return publishing.queue(session, user, status, page, page_size)
+
+
+@router.get("/submissions/{submission_id}", tags=["publishing"])
+def get_submission(ctx: Ctx, user: Moderator, submission_id: UUID) -> publishing.SubmissionDetail:
+    with ctx.transaction() as session:
+        return publishing.detail(session, user, submission_id)
+
+
+@router.post("/submissions/{submission_id}/start-review", tags=["publishing"])
+def start_review(ctx: Ctx, user: Moderator, submission_id: UUID) -> publishing.StaffSubmission:
+    with ctx.transaction() as session:
+        return publishing.start_review(session, user, submission_id)
+
+
+@router.post("/submissions/{submission_id}/decision", tags=["publishing"])
+def decide_submission(
+    ctx: Ctx, core: Services, user: Moderator, submission_id: UUID, body: publishing.DecisionRequest
+) -> publishing.StaffSubmission:
+    with ctx.transaction() as session:
+        return publishing.decide(session, core.settings, user, submission_id, body)
+
+
 # --- administration ---------------------------------------------------------------------------------------------------
 
 
@@ -479,9 +618,16 @@ def set_user_status(ctx: Ctx, admin: Administrator, user_id: UUID, body: account
 
 @router.get("/admin/moderation/decisions/{decision_id}/enforcement", tags=["admin"])
 def get_enforcement(ctx: Ctx, admin: Administrator, decision_id: UUID) -> enforcement.Enforcement:
-    """Whether a decision to suspend a person, or to undo that, is pending, failed or completed."""
+    """Whether a decision about a person or project, or its reversal, is pending, failed or completed."""
     with ctx.transaction() as session:
         return enforcement.state(session, decision_id)
+
+
+@router.put("/admin/projects/{project_id}/status", status_code=204, tags=["admin"])
+def set_project_status(ctx: Ctx, admin: Administrator, project_id: UUID, body: publishing.ProjectStatusRequest) -> None:
+    """For emergencies. A moderation case is the usual way, because the owner can appeal it."""
+    with ctx.transaction() as session:
+        publishing.set_project_status(session, admin, project_id, body)
 
 
 @router.post("/admin/developers/{user_id}/verification", tags=["admin"])
@@ -519,3 +665,26 @@ def check_project_access(ctx: Ctx, user: User, project_id: UUID) -> projects.Pro
     """Ask before every upload or import, with the person's own token. Go ahead only when `can_edit` is true."""
     with ctx.transaction() as session:
         return projects.access(session, user.user_id, project_id)
+
+
+@router.put(
+    "/internal/projects/{project_id}/files/{artifact_id}",
+    tags=["internal"],
+    dependencies=[Depends(_artifacts_service)],
+)
+def record_file_report(ctx: Ctx, project_id: UUID, artifact_id: UUID, body: evidence.Report) -> evidence.ReportView:
+    """Send it after the upload and after every check. The answer is the newest report, which may not be this one."""
+    with ctx.transaction() as session:
+        return evidence.record_report(session, project_id, artifact_id, body)
+
+
+@router.get("/internal/projects/{project_id}/analysis", tags=["internal"], dependencies=[Depends(_ai_service), NoStore])
+def get_analysis_context(ctx: Ctx, project_id: UUID) -> evidence.AnalysisContext:
+    with ctx.transaction() as session:
+        return evidence.analysis_context(session, project_id)
+
+
+@router.post("/internal/projects/{project_id}/analysis", tags=["internal"], dependencies=[Depends(_ai_service)])
+def record_analysis(ctx: Ctx, project_id: UUID, body: evidence.Analysis) -> evidence.Suggestions:
+    with ctx.transaction() as session:
+        return evidence.record_analysis(session, project_id, body)

@@ -1,5 +1,6 @@
 """What Person 4's module needs from the core platform. CORE_ADAPTER points at `create`."""
 
+from collections.abc import Iterable
 from uuid import UUID
 
 from common_utils.db import make_engine
@@ -8,13 +9,13 @@ from event_contracts import EventEnvelope, parse_payload
 from event_contracts.payloads import AppealDecided, ErasureCompleted, ModerationDecided, TargetType
 from fastapi import Request
 from platform_ops import notifications
-from platform_ops.ports import NoCore, Principal
+from platform_ops.ports import NoCore, Principal, PublishedProject
 from platform_ops.worker import Consumer
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from core_api import accounts, enforcement
-from core_api.models import User
+from core_api import accounts, catalogue, enforcement
+from core_api.models import Project, User
 from core_api.settings import get_settings
 
 # A suspended person can still read about the decision, appeal it, secure or leave the account, and use privacy rights.
@@ -50,7 +51,7 @@ def bearer(request: Request) -> str:
 
 
 class CoreAdapter(NoCore):
-    """The catalogue stays empty, as in `NoCore`, until projects are added."""
+    """Nobody has bought anything until orders are added, so `release_audience` stays empty, as in `NoCore`."""
 
     def __init__(self, engine: Engine, erasure_modules: frozenset[str]) -> None:
         self._engine = engine
@@ -70,26 +71,32 @@ class CoreAdapter(NoCore):
         return user
 
     def owner_of(self, session: Session, target_type: TargetType, target_id: UUID) -> UUID | None:
-        if target_type != "user":
-            return None  # projects and releases do not exist yet
-        return session.scalar(select(User.user_id).where(User.user_id == target_id))
+        if target_type == "user":
+            return session.scalar(select(User.user_id).where(User.user_id == target_id))
+        if target_type == "project":  # only what customers have seen, so nobody can test which drafts exist
+            seen = (Project.project_id == target_id) & Project.published_at.is_not(None)
+            return session.scalar(select(Project.owner_id).where(seen))
+        return None  # releases and reviews do not exist yet
+
+    def published_project(self, session: Session, project_id: UUID) -> PublishedProject | None:
+        return catalogue.published_project(session, project_id)
+
+    def published_projects(self, session: Session) -> Iterable[PublishedProject]:
+        return catalogue.published_projects(session)
 
     def email_address(self, session: Session, user_id: UUID) -> str | None:
         return session.scalar(select(User.email).where(User.user_id == user_id, User.email_verified_at.is_not(None)))
 
     def consumers(self) -> list[Consumer]:
-        """Suspends people and finishes erasing accounts. Person 4's worker runs it beside its own consumers."""
+        """Carries out moderation decisions and finishes erasing accounts. Person 4's worker runs it."""
 
         def handle(session: Session, event: EventEnvelope) -> None:
             match event.event_type:
                 case "moderation.case_decided":
-                    decided = parse_payload(event, ModerationDecided)
-                    if decided.action == "suspend_user" and enforcement.suspend(session, decided):
+                    if enforcement.apply(session, parse_payload(event, ModerationDecided)):
                         notifications.notify(session, self, event)
                 case "moderation.appeal_decided":
-                    appeal = parse_payload(event, AppealDecided)
-                    overturned = appeal.action == "suspend_user" and appeal.outcome == "overturned"
-                    if overturned and enforcement.reinstate(session, appeal):
+                    if enforcement.reverse(session, parse_payload(event, AppealDecided)):
                         notifications.notify(session, self, event)
                 case "user.data_erased":
                     done = parse_payload(event, ErasureCompleted)

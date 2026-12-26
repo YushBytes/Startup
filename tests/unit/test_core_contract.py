@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from tests.unit.test_http_contract import ACCESS, _dependencies, _name
 
-SERVICES = [("_artifacts_service", "Artifact service")]
+SERVICES = [("_artifacts_service", "Artifact service"), ("_ai_service", "AI service")]
 
 
 def rows() -> list[str]:

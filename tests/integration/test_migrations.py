@@ -33,3 +33,22 @@ def test_existing_projects_survive_the_move_to_kept_projects(world: World, db: E
     assert (found["title"], found["your_role"], found["closed_at"]) == ("Invoice Kit", "editor", None)
     with pytest.raises(IntegrityError), db.begin() as conn:
         conn.execute(text("DELETE FROM projects"))
+
+
+def test_existing_projects_become_drafts_with_an_address(world: World, db: Engine, alembic_config: Config) -> None:
+    asha, ravi = world.person("asha", developer=True), world.person("ravi", developer=True)
+    kept, closed = (p.post("/projects", {"title": "Invoice Kit"}, 201)["project_id"] for p in (asha, ravi))
+    try:
+        command.downgrade(alembic_config, "0010_keep_projects")
+        with db.begin() as conn:
+            conn.execute(text("UPDATE projects SET closed_at = now() WHERE project_id = :p"), {"p": closed})
+    finally:
+        command.upgrade(alembic_config, "head")
+    db.dispose()
+    with db.connect() as conn:
+        rows = conn.execute(text("SELECT project_id, slug, status FROM projects")).all()
+    assert {str(r[0]): (r[1], r[2]) for r in rows} == {
+        kept: (f"p-{kept}", "draft"),
+        closed: (f"deleted-{closed}", "archived"),
+    }
+    asha.call("PATCH", f"/projects/{kept}", {"slug": "invoice-kit"})

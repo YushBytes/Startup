@@ -211,14 +211,14 @@ def notifier(core: CorePlatform) -> Consumer:
 
 
 def _announced_when_applied(event: EventEnvelope) -> bool:
-    """Person 1's consumer calls `notify` for these in the transaction that changes the account. Before that, saying
-    that someone is suspended would be wrong."""
+    """Person 1's consumer calls `notify` for these in the transaction that carries the decision out. Before that,
+    saying that something is suspended would be wrong."""
     match event.event_type:
         case "moderation.case_decided":
-            return parse_payload(event, p.ModerationDecided).action == "suspend_user"
+            return parse_payload(event, p.ModerationDecided).target_type in ("user", "project")
         case "moderation.appeal_decided":
             appeal = parse_payload(event, p.AppealDecided)
-            return appeal.action == "suspend_user" and appeal.outcome == "overturned"
+            return appeal.target_type in ("user", "project") and appeal.outcome == "overturned"
     return False
 
 

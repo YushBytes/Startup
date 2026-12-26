@@ -1,6 +1,6 @@
-"""Carries out suspension decisions made in Person 4's module, and undoes them after a successful appeal.
+"""Carries out decisions made in Person 4's module about people and projects, and undoes them after an appeal.
 
-The account change, its audit entry, the end of the sessions and the notice share the worker's transaction. Either all
+The change, its audit entry and the notice share the worker's transaction. Either all
 of them happen or none, and then the worker tries again.
 """
 
@@ -9,7 +9,7 @@ from typing import Literal
 from uuid import UUID
 
 from common_utils.web import ProblemError
-from event_contracts.payloads import AppealDecided, ModerationDecided
+from event_contracts.payloads import AppealDecided, ModerationAction, ModerationDecided, TargetType
 from platform_ops.moderation import Appeal, Case, Decision
 from platform_ops.outbox import EventDelivery, OutboxEvent
 from platform_ops.worker import PermanentError
@@ -17,20 +17,30 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core_api import accounts
-from core_api.models import Suspension, User
+from core_api import accounts, lifecycle
+from core_api.models import Project, Restriction, Suspension, User
 
 CONSUMER = "core"
 
 
+# What is carried out here, and who may decide it
+ACTIONS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("user", "suspend_user"): ("administrator",),
+    ("project", "suspend_project"): ("moderator", "administrator"),
+    ("project", "request_changes"): ("moderator", "administrator"),
+}
+
+
 class Enforcement(BaseModel):
     decision_id: UUID
-    user_id: UUID
-    step: Literal["suspend", "reinstate"]
-    # not_applied: the account was already closed for good, so there was nothing to suspend.
+    target_type: TargetType
+    target_id: UUID
+    action: ModerationAction
+    step: Literal["apply", "reverse"]
+    # not_applied: there was nothing to do, for example because the account was already closed for good.
     state: Literal["pending", "failed", "completed", "not_applied"]
     attempts: int
-    account_status: str
+    target_status: str
 
 
 def _recorded(session: Session, decision_id: UUID) -> tuple[Decision, Case, str | None] | None:
@@ -38,30 +48,105 @@ def _recorded(session: Session, decision_id: UUID) -> tuple[Decision, Case, str 
         select(Decision, Case, Appeal.outcome)
         .join(Case, Case.case_id == Decision.case_id)
         .outerjoin(Appeal, Appeal.decision_id == Decision.decision_id)
-        .where(Decision.decision_id == decision_id, Decision.action == "suspend_user", Case.target_type == "user")
+        .where(Decision.decision_id == decision_id)
     )
     row = session.execute(query).one_or_none()
-    return (row[0], row[1], row[2]) if row else None
+    return (row[0], row[1], row[2]) if row and (row[1].target_type, row[0].action) in ACTIONS else None
 
 
-def suspend(session: Session, d: ModerationDecided) -> bool:
-    """Returns whether the account is now suspended, so that the person can be told."""
-    user = accounts.get_user(session, d.target_id, lock=True)  # makes copies of an event wait for each other
+def _matching(session: Session, d: ModerationDecided | AppealDecided) -> tuple[Decision, str | None]:
+    """The decision this event is about. An event alone is no reason to act."""
     found = _recorded(session, d.decision_id)
-    if found is None or found[1].target_id != d.target_id:
-        raise PermanentError("no matching suspension decision is recorded")
+    if found is None or (found[0].action, found[1].target_type, found[1].target_id) != (
+        d.action,
+        d.target_type,
+        d.target_id,
+    ):
+        raise PermanentError("no matching decision is recorded")
+    return found[0], found[2]
+
+
+def _decider(session: Session, decision: Decision, d: ModerationDecided) -> User:
+    decider = session.get(User, decision.decided_by)
+    allowed = ACTIONS[d.target_type, d.action]
+    if decider is None or decider.staff_role not in allowed or decider.status != "active":
+        raise PermanentError(f"the person who decided is not an active {' or '.join(allowed)}")
+    return decider
+
+
+def apply(session: Session, d: ModerationDecided) -> bool:
+    """Returns whether something changed, so that the person can be told."""
+    if (d.target_type, d.action) not in ACTIONS:
+        return False
+    return _suspend_user(session, d) if d.target_type == "user" else _restrict_project(session, d)
+
+
+def reverse(session: Session, d: AppealDecided) -> bool:
+    if d.outcome != "overturned" or (d.target_type, d.action) not in ACTIONS:
+        return False
+    return _reinstate_user(session, d) if d.target_type == "user" else _free_project(session, d)
+
+
+def _project(session: Session, project_id: UUID) -> Project:
+    project = session.get(Project, project_id, with_for_update=True)  # copies of an event wait for each other
+    if project is None:
+        raise PermanentError("no matching decision is recorded")
+    return project
+
+
+def _restrict_project(session: Session, d: ModerationDecided) -> bool:
+    project = _project(session, d.target_id)
+    decision, _ = _matching(session, d)
+    if session.get(Restriction, d.decision_id):
+        return False
+    _decider(session, decision, d)
+    if d.action == "suspend_project":
+        lifecycle.suspend(session, project, decision.reason_code, d.decision_id)
+        return True
+    live = project.status == "published"
+    session.add(
+        Restriction(
+            restriction_id=d.decision_id,
+            project_id=project.project_id,
+            action=d.action,
+            previous_status=project.status if live else None,
+            holds=live,
+        )
+    )
+    if live:
+        if submission := lifecycle.open_submission(session, project.project_id):
+            submission.status = "withdrawn"
+        lifecycle.set_status(session, project, "changes_requested", decision.reason_code)
+    return live
+
+
+def _free_project(session: Session, d: AppealDecided) -> bool:
+    project = _project(session, d.target_id)
+    if _matching(session, d)[1] != "overturned":
+        raise PermanentError("no matching overturned decision is recorded")
+    restriction = session.get(Restriction, d.decision_id)
+    if restriction is None:  # the appeal came first: `_restrict_project` finds this row and does nothing
+        restriction = Restriction(restriction_id=d.decision_id, project_id=project.project_id, action=d.action)
+        session.add(restriction)
+    elif restriction.reversed_at:
+        return False
+    lifecycle.lift(session, project, restriction, "appeal_overturned")
+    return True
+
+
+def _suspend_user(session: Session, d: ModerationDecided) -> bool:
+    user = accounts.get_user(session, d.target_id, lock=True)  # makes copies of an event wait for each other
+    decision, _ = _matching(session, d)
     if session.get(Suspension, d.decision_id):
         return False
-    decider = session.get(User, found[0].decided_by)
-    if decider is None or decider.staff_role != "administrator" or decider.status != "active":
-        raise PermanentError("the person who decided is not an active administrator")
+    decider = _decider(session, decision, d)
     if user.status == "erased" or user.deletion_requested_at:
         session.add(Suspension(decision_id=d.decision_id, user_id=user.user_id))
         return False
     # A second decision holds the account too. An account that an administrator suspended by hand stays theirs to open.
     earlier = _holding(session, user.user_id)
     previous = earlier.previous_status if earlier else user.status
-    changed = accounts.set_status(session, decider.user_id, user.user_id, "suspended", found[0].reason_code)
+    changed = accounts.set_status(session, decider.user_id, user.user_id, "suspended", decision.reason_code)
     holds = changed or earlier is not None
     session.add(
         Suspension(decision_id=d.decision_id, user_id=user.user_id, previous_status=previous, holds=holds),
@@ -69,14 +154,13 @@ def suspend(session: Session, d: ModerationDecided) -> bool:
     return True
 
 
-def reinstate(session: Session, d: AppealDecided) -> bool:
+def _reinstate_user(session: Session, d: AppealDecided) -> bool:
     """Undo an overturned decision, unless another decision or an administrator keeps the account suspended."""
     user = accounts.get_user(session, d.target_id, lock=True)
-    found = _recorded(session, d.decision_id)
-    if found is None or found[1].target_id != d.target_id or found[2] != "overturned":
+    if _matching(session, d)[1] != "overturned":
         raise PermanentError("no matching overturned decision is recorded")
     suspension = session.get(Suspension, d.decision_id)
-    if suspension is None:  # the appeal came first: `suspend` finds this row and does nothing
+    if suspension is None:  # the appeal came first: `_suspend_user` finds this row and does nothing
         suspension = Suspension(decision_id=d.decision_id, user_id=user.user_id)
         session.add(suspension)
     elif suspension.reversed_at:
@@ -98,10 +182,16 @@ def state(session: Session, decision_id: UUID) -> Enforcement:
     """How far a decision got. The decision itself says only what was decided."""
     found = _recorded(session, decision_id)
     if found is None:
-        raise ProblemError(404, "not_found", "The suspension decision was not found.")
-    _, case, outcome = found
+        raise ProblemError(404, "not_found", "No decision that is carried out here has this ID.")
+    decision, case, outcome = found
     undo = outcome == "overturned"
-    suspension = session.get(Suspension, decision_id)
+    done: Suspension | Restriction | None
+    if case.target_type == "user":
+        done = session.get(Suspension, decision_id)
+        status = accounts.get_user(session, case.target_id).status
+    else:
+        done = session.get(Restriction, decision_id)
+        status = session.get_one(Project, case.target_id).status
     delivery = session.scalar(
         select(EventDelivery)
         .join(OutboxEvent, OutboxEvent.event_id == EventDelivery.event_id)
@@ -114,15 +204,17 @@ def state(session: Session, decision_id: UUID) -> Enforcement:
         .limit(1)
     )
     progress: Literal["pending", "failed", "completed", "not_applied"]
-    if suspension and (suspension.reversed_at if undo else True):
-        progress = "completed" if undo or suspension.previous_status else "not_applied"
+    if done and (done.reversed_at if undo else True):
+        progress = "completed" if undo or done.previous_status else "not_applied"
     else:
         progress = "failed" if delivery and delivery.status == "dead" else "pending"
     return Enforcement(
         decision_id=decision_id,
-        user_id=case.target_id,
-        step="reinstate" if undo else "suspend",
+        target_type=case.target_type,  # type: ignore[arg-type]  # one of ACTIONS
+        target_id=case.target_id,
+        action=decision.action,  # type: ignore[arg-type]
+        step="reverse" if undo else "apply",
         state=progress,
         attempts=delivery.attempts if delivery else 0,
-        account_status=accounts.get_user(session, case.target_id).status,
+        target_status=status,
     )

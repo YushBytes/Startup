@@ -1,11 +1,12 @@
 """Canonical business records. Person 1 owns these tables; other modules read them through a contract."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, get_args
 from uuid import UUID, uuid4
 
 from common_utils.db import Base
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Text, UniqueConstraint, func
+from event_contracts.payloads import ProjectStatus
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -172,7 +173,7 @@ class Suspension(Base):
 
 
 class Project(Base):
-    """One piece of software. The catalogue fields are added with the catalogue.
+    """One piece of software, as customers see it. Changes to it wait in `pending_changes` once it has been live.
 
     The row is never deleted: releases, purchases and the audit log need the ID after the owner is gone.
     """
@@ -181,11 +182,38 @@ class Project(Base):
 
     project_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     owner_id: Mapped[UUID] = mapped_column(ForeignKey("developer_profiles.user_id"), index=True)
+    slug: Mapped[str] = mapped_column(unique=True)
     title: Mapped[str]
+    summary: Mapped[str] = mapped_column(server_default="", default="")
+    description: Mapped[str] = mapped_column(server_default="", default="")
+    category: Mapped[str | None]
+    project_type: Mapped[str | None]
+    tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}", default=list)
+    platforms: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}", default=list)
+    visibility: Mapped[str] = mapped_column(server_default="public", default="public")
+    status: Mapped[str] = mapped_column(server_default="draft", default="draft")
+    pending_changes: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}", default=dict)
+    # Counts changes to the text, so that nobody submits or analyses a version they have not seen.
+    revision: Mapped[int] = mapped_column(server_default="1", default=1)
+    ai_allowed: Mapped[bool] = mapped_column(server_default="false", default=False)
+    published_at: Mapped[datetime | None]
+    last_published_at: Mapped[datetime | None]
     # Set when the owner's account is erased. Nobody can change the project from then on.
     closed_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        _one_of("status", *get_args(ProjectStatus)),
+        _one_of("visibility", "public", "unlisted"),
+        CheckConstraint(
+            "status <> 'published' OR (published_at IS NOT NULL AND last_published_at IS NOT NULL AND summary <> '' "
+            "AND description <> '' AND category IS NOT NULL AND project_type IS NOT NULL)",
+            name="published_is_complete",
+        ),
+        CheckConstraint("closed_at IS NULL OR status IN ('archived', 'suspended')", name="closed_is_offline"),
+        Index("ix_projects_catalogue", "last_published_at", postgresql_where=text("status = 'published'")),
+    )
 
 
 class Collaborator(Base):
@@ -212,3 +240,137 @@ class Invitation(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     __table_args__ = (UniqueConstraint("project_id", "user_id"), _one_of("role", "editor", "viewer"))
+
+
+# --- publishing -------------------------------------------------------------------------------------------------------
+
+
+class ArtifactReport(Base):
+    """What Person 3 found out about one file. The file itself and the full reports stay with them."""
+
+    __tablename__ = "artifact_reports"
+
+    artifact_id: Mapped[UUID] = mapped_column(primary_key=True)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id), index=True)
+    sha256: Mapped[str]
+    scan_state: Mapped[str]
+    build_state: Mapped[str]
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    reported_at: Mapped[datetime]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (
+        _one_of("scan_state", "pending", "passed", "failed", "error", "unsupported"),
+        _one_of("build_state", "pending", "passed", "failed", "error", "unsupported"),
+        CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256"),
+    )
+
+
+OPEN_SUBMISSION = ("submitted", "under_review", "approved")
+
+
+class Submission(Base):
+    """One request to publish: exactly what was reviewed, and what the reviewer decided."""
+
+    __tablename__ = "submissions"
+
+    submission_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id))
+    number: Mapped[int]
+    content: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    artifact_id: Mapped[UUID | None] = mapped_column(ForeignKey(ArtifactReport.artifact_id))
+    status: Mapped[str] = mapped_column(server_default="submitted", default="submitted")
+    submitted_by: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"))
+    reviewer_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.user_id"))
+    reason_code: Mapped[str | None]
+    note: Mapped[str] = mapped_column(server_default="", default="", comment="Shown to the team")
+    evidence: Mapped[str] = mapped_column(server_default="", default="", comment="Only for staff")
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    decided_at: Mapped[datetime | None]
+    published_at: Mapped[datetime | None]
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "number"),
+        _one_of("status", *OPEN_SUBMISSION, "changes_requested", "rejected", "published", "withdrawn"),
+        Index(
+            "uq_submissions_open",
+            "project_id",
+            unique=True,
+            postgresql_where=text("status IN ('submitted', 'under_review', 'approved')"),
+        ),
+        Index("ix_submissions_queue", "status", "created_at"),
+    )
+
+
+class Restriction(Base):
+    """A moderation decision about a project that was carried out here. Its ID stops a second run."""
+
+    __tablename__ = "project_restrictions"
+
+    restriction_id: Mapped[UUID] = mapped_column(primary_key=True, comment="The decision, unless made by hand")
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id), index=True)
+    action: Mapped[str]
+    by_hand: Mapped[bool] = mapped_column(server_default="false", default=False)
+    # Empty when there was nothing to do, or the appeal won first.
+    previous_status: Mapped[str | None]
+    holds: Mapped[bool] = mapped_column(server_default="false", default=False)
+    reversed_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (_one_of("action", "suspend_project", "request_changes"),)
+
+
+class AnalysisRun(Base):
+    """One analysis by Person 2. It changes nothing by itself."""
+
+    __tablename__ = "analysis_runs"
+
+    run_id: Mapped[UUID] = mapped_column(primary_key=True)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id), index=True)
+    revision: Mapped[int]
+    source: Mapped[str]
+    outcome: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (_one_of("outcome", "passed", "failed", "error"),)
+
+
+class Proposal(Base):
+    """A value suggested by AI. It reaches the project only when a person accepts it."""
+
+    __tablename__ = "proposals"
+
+    proposal_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id), index=True)
+    run_id: Mapped[UUID] = mapped_column(ForeignKey(AnalysisRun.run_id))
+    field: Mapped[str]
+    value: Mapped[Any] = mapped_column(JSONB)
+    confidence: Mapped[float]
+    evidence: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    status: Mapped[str] = mapped_column(server_default="pending", default="pending")
+    accepted_value: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True))
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.user_id"))
+    decided_at: Mapped[datetime | None]
+
+    __table_args__ = (
+        UniqueConstraint("run_id", "field"),
+        _one_of("status", "pending", "accepted", "rejected", "superseded"),
+        CheckConstraint("confidence BETWEEN 0 AND 1", name="confidence"),
+    )
+
+
+class Question(Base):
+    """Something the analysis could not find out. The answer is a statement by the developer, not evidence."""
+
+    __tablename__ = "clarification_questions"
+
+    question_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id), index=True)
+    run_id: Mapped[UUID] = mapped_column(ForeignKey(AnalysisRun.run_id))
+    text: Mapped[str]
+    required: Mapped[bool]
+    answer: Mapped[str | None]
+    answered_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.user_id"))
+    answered_at: Mapped[datetime | None]
+
+    __table_args__ = (UniqueConstraint("run_id", "text"),)

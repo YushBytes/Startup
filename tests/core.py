@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx2
 from core_api.api import Core
@@ -26,6 +26,16 @@ from sqlalchemy.orm import Session
 
 PASSWORD = "correct horse battery"
 _HASH = hash_password(PASSWORD)  # hashing is slow on purpose, so tests reuse one
+ARTIFACTS = {"X-Service-Key": "local-only-artifacts-service-key"}
+AI = {"X-Service-Key": "local-only-ai-service-key"}
+COMPLETE = {
+    "summary": "Makes invoices",
+    "description": "Creates PDF invoices with GST.",
+    "category": "finance",
+    "project_type": "library",
+    "tags": ["PDF", "gst"],
+    "platforms": ["linux", "windows"],
+}
 SECRET = random_base32()  # every test authenticator
 
 
@@ -116,6 +126,46 @@ class World:
         with Session(self.engine) as session, session.begin():
             session.execute(update(MfaFactor).where(MfaFactor.user_id == user_id).values(last_timecode=0))
         return TOTP(secret).now()
+
+    # --- publishing ---
+
+    def service(self, method: str, path: str, key: dict[str, str], body: Any = None, expect: int = 200) -> Any:
+        reply = self.client.request(method, f"/api/v1/internal{path}", json=body, headers=key)
+        assert reply.status_code == expect, (method, path, reply.status_code, reply.text)
+        return reply.json() if reply.content else None
+
+    def draft(self, owner: Person, title: str = "Invoice Kit", **changes: Any) -> str:
+        project_id: str = owner.post("/projects", {"title": title}, 201)["project_id"]
+        owner.call("PATCH", f"/projects/{project_id}", COMPLETE | changes)
+        return project_id
+
+    def file(self, project_id: str, scan: str = "passed", file: str | None = None, **changes: Any) -> str:
+        """Person 3 reports on a file, or again on the same one."""
+        file = file or str(uuid4())
+        now = datetime.now(UTC).isoformat()
+        body = {
+            "sha256": "ab" * 32,
+            "reported_at": now,
+            "scan": {"state": scan, "tool": "scanner 1", "checked_at": now},
+        }
+        self.service("PUT", f"/projects/{project_id}/files/{file}", ARTIFACTS, body | changes)
+        return file
+
+    def submit(self, owner: Person, project_id: str, file: str | None, expect: int = 201, **changes: Any) -> Any:
+        revision = owner.get(f"/projects/{project_id}")["revision"]
+        body = {"revision": revision, "artifact_id": file, "rights_confirmed": True, "claims_confirmed": True}
+        return owner.post(f"/projects/{project_id}/submissions", body | changes, expect)
+
+    def review(self, moderator: Person, submission_id: str, decision: str = "approved") -> None:
+        moderator.post(f"/submissions/{submission_id}/start-review")
+        body = {"decision": decision, "reason_code": "checked", "note": "Thanks", "evidence": "Read everything"}
+        moderator.post(f"/submissions/{submission_id}/decision", body)
+
+    def live(self, owner: Person, moderator: Person, title: str = "Invoice Kit", **changes: Any) -> str:
+        project_id = self.draft(owner, title, **changes)
+        self.review(moderator, self.submit(owner, project_id, self.file(project_id))["submission_id"])
+        owner.post(f"/projects/{project_id}/publish")
+        return project_id
 
     def events(self, *types: str) -> list[str]:
         with self.engine.connect() as conn:

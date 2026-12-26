@@ -314,7 +314,7 @@ def test_a_deletion_and_a_change_wait_for_each_other(world: World, db: Engine) -
     path = f"/projects/{project_id}"
     with ThreadPoolExecutor(1) as pool:
         with Session(db) as session, session.begin():  # a change is under way when the owner deletes the account
-            projects.rename(session, editor, project_id, projects.ProjectRequest(title="In time"))
+            projects.patch(session, editor, project_id, projects.ProjectPatch(title="In time"))
             deletion = pool.submit(delete_account, asha, 202, close_shared_projects=True)
             with pytest.raises(TimeoutError):
                 deletion.result(1)

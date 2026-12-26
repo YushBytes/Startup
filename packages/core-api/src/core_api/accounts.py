@@ -6,7 +6,6 @@ import logging
 import re
 import secrets
 import unicodedata
-from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, Self, cast
 from urllib.parse import urlencode
@@ -38,12 +37,11 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core_api import mfa, security
+from core_api import lifecycle, mfa, security
 from core_api.models import (
     Collaborator,
     DeveloperProfile,
     GithubLink,
-    Invitation,
     Project,
     Suspension,
     User,
@@ -732,6 +730,7 @@ def save_profile(session: Session, user_id: UUID, r: ProfileRequest) -> Develope
         session.flush()
     except IntegrityError:
         raise ProblemError(409, "username_taken", "This username is taken.") from None
+    lifecycle.owner_changed(session, user_id)
     return DeveloperView.model_validate(profile)
 
 
@@ -851,6 +850,7 @@ def _move(session: Session, user: User, status: str, actor: UUID | str, reason: 
     outbox.publish(
         session, "user.status_changed", UserStatusChanged(user_id=user.user_id, from_status=previous, to_status=status)
     )
+    lifecycle.owner_changed(session, user.user_id)
 
 
 # --- closing an account -----------------------------------------------------------------------------------------------
@@ -884,34 +884,6 @@ def request_erasure(session: Session, user_id: UUID, r: DeleteAccountRequest) ->
     outbox.publish(session, "user.deletion_requested", UserRef(user_id=user_id))
 
 
-def empty_if_unshared(session: Session, project: Project) -> None:
-    """A closed project keeps its title only while someone still works with it."""
-    if project.closed_at and not session.scalar(
-        select(Collaborator.user_id).where(Collaborator.project_id == project.project_id).limit(1)
-    ):
-        project.title = "Deleted project"
-
-
-def _leave_projects(session: Session, user_id: UUID, projects: Sequence[Project]) -> None:
-    """End the person's memberships and close what they own. No project is deleted."""
-    owned = [project.project_id for project in projects if project.owner_id == user_id]
-    session.execute(delete(Collaborator).where(Collaborator.user_id == user_id))
-    session.execute(delete(Invitation).where((Invitation.user_id == user_id) | Invitation.project_id.in_(owned)))
-    for project in projects:
-        if project.owner_id == user_id:
-            project.closed_at = datetime.now(UTC)
-            audit.record(
-                session,
-                audit.Action.PROJECT_TEAM_CHANGED,
-                actor="system",
-                target_type="project",
-                target_id=project.project_id,
-                reason="the owner's account was deleted",
-                details={"change": "closed"},
-            )
-        empty_if_unshared(session, project)
-
-
 def erase(session: Session, user_id: UUID, module: str, required: frozenset[str]) -> None:
     """Note that a module has finished. After the last one, remove the personal data here.
 
@@ -931,7 +903,7 @@ def erase(session: Session, user_id: UUID, module: str, required: frozenset[str]
     user.erased_modules = sorted({*user.erased_modules, module})
     if not required <= set(user.erased_modules):
         return
-    _leave_projects(session, user_id, projects)
+    lifecycle.leave(session, user_id, projects)
     session.execute(delete(GithubLink).where(GithubLink.user_id == user_id))
     mfa.disable(session, user_id)
     security.revoke(session, user_id)

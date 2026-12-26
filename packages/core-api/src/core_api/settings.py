@@ -1,11 +1,16 @@
 import base64
 import re
 from functools import lru_cache
-from typing import Self
+from typing import Literal, Self
 
 from cryptography.fernet import Fernet
 from platform_ops.settings import PlatformSettings
 from pydantic import Field, SecretStr, model_validator
+
+ProjectType = Literal[
+    "saas", "ai_agent", "api", "library", "mobile_app", "desktop_app", "web_app", "extension", "template",
+    "developer_tool",
+]  # fmt: skip
 
 # Not a secret: a fixed key for development, refused in shared environments.
 _LOCAL_MFA_KEY = SecretStr(base64.urlsafe_b64encode(b"local-only-mfa-key-do-not-deploy").decode())
@@ -22,6 +27,14 @@ class CoreSettings(PlatformSettings):
     # Modules that must report user.data_erased before the account itself is erased. Add a module when it stores
     # personal data.
     erasure_modules: frozenset[str] = frozenset({"platform_ops"})
+
+    # What must be true of a file before a project can go live. A file that is attached always needs a passed scan.
+    unscanned_project_types: frozenset[ProjectType] = Field(
+        default=frozenset({"saas", "api", "web_app"}), description="Types that may be published without a file"
+    )
+    built_project_types: frozenset[ProjectType] = Field(
+        default=frozenset(), description="Types whose file must also pass Person 3's test build"
+    )
 
     github_client_id: str | None = None
     github_client_secret: SecretStr | None = None

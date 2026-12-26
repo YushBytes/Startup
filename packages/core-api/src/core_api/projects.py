@@ -1,36 +1,107 @@
-"""Projects, who owns them and who works on them. What a project says about itself comes with the catalogue."""
+"""Projects: what they say, who owns them and who works on them. `publishing` decides what goes live."""
 
+import re
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal, cast
-from uuid import UUID
+from typing import Annotated, Any, Literal, cast
+from uuid import UUID, uuid4
 
 from common_utils.web import ProblemError
-from event_contracts.payloads import CollaboratorRole, ProjectInvitation, ProjectMembershipChanged, ProjectRef
+from event_contracts.payloads import (
+    CollaboratorRole,
+    ProjectInvitation,
+    ProjectMembershipChanged,
+    ProjectRef,
+    ProjectStatus,
+)
 from platform_ops import audit, outbox
 from platform_ops.ports import Principal
-from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StringConstraints
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core_api.accounts import Line, Request, Username, empty_if_unshared, get_user, require_verified_email
-from core_api.models import Collaborator, DeveloperProfile, Invitation, Project, User
+from core_api import lifecycle
+from core_api.accounts import Line, Request, Text, Username, get_user, require_verified_email
+from core_api.models import Collaborator, DeveloperProfile, Invitation, Project, Proposal, User
+from core_api.settings import ProjectType
 
 INVITATION_LIFETIME = timedelta(days=14)
+CLOCK_SKEW = timedelta(minutes=5)  # between our servers and those of the other modules
 
 Role = Literal["owner", "editor", "viewer"]
 Need = Literal["view", "edit", "own"]
 NOT_FOUND = ProblemError(404, "not_found", "The project was not found.")
 NO_INVITATION = ProblemError(404, "not_found", "The invitation was not found, was used or has expired.")
 
+Category = Literal[
+    "ai", "business", "communication", "data", "design", "developer_tools", "education", "finance", "games",
+    "health", "media", "productivity", "security", "other",
+]  # fmt: skip
+Platform = Literal["windows", "macos", "linux", "android", "ios", "web", "docker"]
+Visibility = Literal["public", "unlisted"]
+
+
+def _lower(value: Any) -> Any:
+    return value.strip().lower() if isinstance(value, str) else value
+
+
+def _unique[T](values: list[T]) -> list[T]:
+    return list(dict.fromkeys(values))
+
+
+def _free_slug(value: str) -> str:
+    if value in ("taxonomy", "new") or value.startswith("deleted-"):
+        raise ValueError("is reserved")
+    return value
+
+
+Tag = Annotated[str, BeforeValidator(_lower), StringConstraints(pattern=r"^[a-z0-9][a-z0-9+#.-]{0,39}$")]
+Slug = Annotated[
+    str,
+    BeforeValidator(_lower),
+    StringConstraints(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", min_length=3, max_length=80),
+    AfterValidator(_free_slug),
+]
+# The statements a reviewer decides on. `slug`, `visibility` and `ai_allowed` are settings of the owner.
+CONTENT = ("title", "summary", "description", "category", "project_type", "tags", "platforms")
+
 
 class ProjectRequest(Request):
     title: Annotated[Line, Field(min_length=3, max_length=100)]
 
 
+class ProjectPatch(Request):
+    """Only the fields that are sent change. AI proposals are checked against this same model."""
+
+    title: Annotated[Line, Field(min_length=3, max_length=100)] = ""
+    summary: Line = Field(default="", max_length=300)
+    description: Text = Field(default="", max_length=50_000)
+    category: Category = "other"
+    project_type: ProjectType = "library"
+    tags: Annotated[list[Tag], Field(max_length=15), AfterValidator(_unique)] = Field(default=[])
+    platforms: Annotated[list[Platform], Field(max_length=7), AfterValidator(_unique)] = Field(default=[])
+    slug: Slug = Field(default="", description="Part of the public address, so it is fixed once published. Owner only")
+    visibility: Visibility = Field(default="public", description="unlisted: opens only by its link. Owner only")
+    ai_allowed: bool = Field(default=False, description="Let the AI service read this project's text. Owner only")
+
+
 class ProjectView(BaseModel):
     project_id: UUID
     owner_id: UUID
+    slug: str
     title: str
+    summary: str
+    description: str
+    category: Category | None
+    project_type: ProjectType | None
+    tags: list[str]
+    platforms: list[str]
+    visibility: Visibility
+    status: ProjectStatus
+    pending_changes: dict[str, Any] = Field(description="Changes to a published project that wait for a review")
+    revision: int
+    ai_allowed: bool
+    published_at: datetime | None
     your_role: Role
     read_only: bool = Field(description="The owner's account is not active, so nobody can change the project")
     closed_at: datetime | None = Field(description="The owner's account was deleted: read-only for good")
@@ -124,24 +195,28 @@ def load(session: Session, user_id: UUID, project_id: UUID, need: Need, *, lock:
 
 def access(session: Session, user_id: UUID, project_id: UUID) -> ProjectAccess:
     project, role = load(session, user_id, project_id, "view")
-    can_edit = role != "viewer" and _active(session, project.owner_id)
+    locked = project.status in ("suspended", "rejected") or not _active(session, project.owner_id)
+    can_edit = role != "viewer" and not locked
     return ProjectAccess(project_id=project_id, owner_id=project.owner_id, role=role, can_edit=can_edit)
 
 
 # --- projects ---------------------------------------------------------------------------------------------------------
 
 
-def _view(session: Session, project: Project, role: Role) -> ProjectView:
-    return ProjectView(
-        project_id=project.project_id,
-        owner_id=project.owner_id,
-        title=project.title,
-        your_role=role,
-        read_only=not _active(session, project.owner_id),
-        closed_at=project.closed_at,
-        created_at=project.created_at,
-        updated_at=project.updated_at,
-    )
+def view(session: Session, project: Project, role: Role) -> ProjectView:
+    session.flush()
+    session.refresh(project)
+    same = {name: getattr(project, name) for name in ProjectView.model_fields if name not in ("your_role", "read_only")}
+    return ProjectView(**same, your_role=role, read_only=not _active(session, project.owner_id))
+
+
+def on_team(session: Session, user_id: UUID, project: Project) -> bool:
+    return project.owner_id == user_id or session.get(Collaborator, (project.project_id, user_id)) is not None
+
+
+def content(project: Project) -> dict[str, Any]:
+    """The text as its team sees it: what is live, with the changes that wait."""
+    return {name: project.pending_changes.get(name, getattr(project, name)) for name in CONTENT}
 
 
 def create(session: Session, user: Principal, r: ProjectRequest) -> ProjectView:
@@ -149,12 +224,17 @@ def create(session: Session, user: Principal, r: ProjectRequest) -> ProjectView:
     if owner.status != "active" or session.get(DeveloperProfile, user.user_id) is None:
         raise ProblemError(403, "developer_profile_required", "Create your developer profile first.")
     require_verified_email(session, user.user_id)
-    project = Project(owner_id=user.user_id, title=r.title)
+    base = re.sub(r"[^a-z0-9]+", "-", r.title.lower()).strip("-")[:60].rstrip("-") or "project"
+    project = Project(project_id=uuid4(), owner_id=user.user_id, title=r.title, slug=base)
+    # One at a time for each name. A name that is taken or reserved gets part of the ID.
+    session.execute(select(func.pg_advisory_xact_lock(1001, func.hashtext(base))))
+    taken = session.scalar(select(Project.project_id).where(Project.slug == base))
+    if taken or len(base) < 3 or base in ("taxonomy", "new") or base.startswith("deleted-"):
+        project.slug = f"p-{base}-{project.project_id.hex[:12]}"
     session.add(project)
     session.flush()
-    session.refresh(project)
     outbox.publish(session, "project.created", ProjectRef(project_id=project.project_id, owner_id=project.owner_id))
-    return _view(session, project, "owner")
+    return view(session, project, "owner")
 
 
 def mine(session: Session, user: Principal, page: int, page_size: int) -> list[ProjectView]:
@@ -168,20 +248,69 @@ def mine(session: Session, user: Principal, page: int, page_size: int) -> list[P
         .limit(page_size)
         .offset((page - 1) * page_size)
     ).all()
-    return [_view(session, project, cast(Role, role or "owner")) for project, role in rows]
+    return [view(session, project, cast(Role, role or "owner")) for project, role in rows]
 
 
 def get(session: Session, user: Principal, project_id: UUID) -> ProjectView:
     project, role = load(session, user.user_id, project_id, "view")
-    return _view(session, project, role)
+    return view(session, project, role)
 
 
-def rename(session: Session, user: Principal, project_id: UUID, r: ProjectRequest) -> ProjectView:
+def editable(session: Session, user: Principal, project_id: UUID) -> tuple[Project, Role]:
     project, role = load(session, user.user_id, project_id, "edit", lock=True)
-    project.title = r.title
-    session.flush()
-    session.refresh(project)
-    return _view(session, project, role)
+    if project.status in ("suspended", "rejected"):
+        raise ProblemError(409, "project_locked", f"A {project.status} project cannot be changed.")
+    if lifecycle.open_submission(session, project_id):
+        raise ProblemError(409, "in_review", "This is with a reviewer. Withdraw the submission to change it.")
+    return project, role
+
+
+def apply(session: Session, project: Project, changes: dict[str, Any]) -> None:
+    """Change the text. Once a project has been live, unreviewed text always stays apart: a suspension or an archive can
+    be reversed, and then the project goes live again without a review."""
+    if not changes:
+        return
+    project.revision += 1
+    if project.published_at is None:
+        for name, value in changes.items():
+            setattr(project, name, value)
+    else:
+        merged = {**project.pending_changes, **changes}
+        project.pending_changes = {name: value for name, value in merged.items() if value != getattr(project, name)}
+    # A person changed this text, so what AI suggested for the old text is no longer offered.
+    session.execute(
+        update(Proposal)
+        .where(
+            Proposal.project_id == project.project_id, Proposal.status == "pending", Proposal.field.in_(changes.keys())
+        )
+        .values(status="superseded")
+    )
+
+
+def patch(session: Session, user: Principal, project_id: UUID, r: ProjectPatch) -> ProjectView:
+    project, role = editable(session, user, project_id)
+    sent = r.model_dump(mode="json", exclude_unset=True)
+    text = {name: sent.pop(name) for name in CONTENT if name in sent}
+    if sent and role != "owner":
+        raise ProblemError(403, "forbidden", "Only the owner changes the address, visibility and AI help.")
+    if sent.get("slug", project.slug) != project.slug and project.published_at:
+        raise ProblemError(409, "slug_fixed", "The address of a project that was published does not change.")
+    for name, value in sent.items():
+        setattr(project, name, value)
+    apply(session, project, text)
+    try:
+        session.flush()
+    except IntegrityError:
+        raise ProblemError(409, "slug_taken", "Another project has this address.") from None
+    if "visibility" in sent:
+        lifecycle.changed(session, project)
+    return view(session, project, role)
+
+
+def discard_changes(session: Session, user: Principal, project_id: UUID) -> ProjectView:
+    project, role = editable(session, user, project_id)
+    apply(session, project, {name: getattr(project, name) for name in project.pending_changes})
+    return view(session, project, role)
 
 
 # --- the team ---------------------------------------------------------------------------------------------------------
@@ -238,7 +367,8 @@ def remove(session: Session, user: Principal, project_id: UUID, user_id: UUID) -
     leaving = user.user_id == user_id
     project, _ = load(session, user.user_id, project_id, "view" if leaving else "own", lock=True)
     session.delete(_member(session, project_id, user_id))
-    empty_if_unshared(session, project)
+    session.flush()
+    lifecycle.empty_if_unshared(session, project)
     _record(session, user.user_id, project_id, "left" if leaving else "removed", user_id, None)
     _membership_changed(session, project, user_id, None)
 

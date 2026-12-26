@@ -142,8 +142,8 @@ def test_moderation_decision_explains_reason_and_appeal(
 ) -> None:
     target = uuid4()
     core.owners[target] = USER
-    base = {"case_id": uuid4(), "decision_id": uuid4(), "target_type": "project", "target_id": target}
-    for action in ("suspend_project", "none"):
+    base = {"case_id": uuid4(), "decision_id": uuid4(), "target_type": "review", "target_id": target}
+    for action in ("remove_review", "none"):
         decided = ModerationDecided.model_validate({**base, "action": action, "reason_code": "malware"})
         publish(db, "moderation.case_decided", decided)
     drain(db, consumers)

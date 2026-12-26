@@ -47,12 +47,11 @@ def _recorded(session: Session, decision_id: UUID) -> tuple[Decision, Case, str 
 def suspend(session: Session, d: ModerationDecided) -> bool:
     """Returns whether the account is now suspended, so that the person can be told."""
     user = accounts.get_user(session, d.target_id, lock=True)  # makes copies of an event wait for each other
-    done = session.get(Suspension, d.decision_id)
-    if done:
-        return False
     found = _recorded(session, d.decision_id)
     if found is None or found[1].target_id != d.target_id:
         raise PermanentError("no matching suspension decision is recorded")
+    if session.get(Suspension, d.decision_id):
+        return False
     decider = session.get(User, found[0].decided_by)
     if decider is None or decider.staff_role != "administrator" or decider.status != "active":
         raise PermanentError("the person who decided is not an active administrator")

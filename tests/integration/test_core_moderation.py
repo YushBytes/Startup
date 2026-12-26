@@ -128,6 +128,18 @@ def test_an_event_without_a_matching_decision_changes_nothing(world: World, db: 
     assert len(failed) == 4 and all("recorded" in (reason or "") for reason in failed)
 
 
+def test_a_forged_copy_of_a_carried_out_decision_is_reported(world: World, db: Engine) -> None:
+    admin, asha, ravi = world.person("admin", "administrator"), world.person("asha"), world.person("ravi")
+    decision = decide(world, admin, ravi)
+    world.work()
+    forged = {"case_id": uuid4(), "decision_id": decision, "target_type": "user", "target_id": asha.id}
+    forged |= {"action": "suspend_user", "reason_code": "abuse"}
+    publish(db, "moderation.case_decided", ModerationDecided.model_validate(forged))
+    drain(db, world._consumers)
+    assert [status for status, _ in deliveries(db)] == ["done", "dead"]  # not mistaken for a harmless repeat
+    assert (world.user(asha).status, notices(db, asha)) == ("active", [])
+
+
 def test_a_decision_by_someone_who_lost_the_role_is_not_carried_out(world: World, db: Engine) -> None:
     admin, asha = world.person("admin", "administrator"), world.person("asha")
     second = world.person("second", "administrator")

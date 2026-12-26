@@ -6,7 +6,7 @@ from common_utils.tracing import setup_tracing
 from common_utils.web import install
 from fastapi import FastAPI
 
-from platform_ops import analytics, notifications, search
+from platform_ops import analytics, governance, notifications, search
 from platform_ops.api import Context, mount
 from platform_ops.ports import CorePlatform, load_core
 from platform_ops.settings import PlatformSettings, get_settings
@@ -27,6 +27,7 @@ def build_consumers(settings: PlatformSettings, core: CorePlatform) -> dict[str,
         search.consumer(core),
         notifications.notifier(core),
         analytics.consumer(pseudonymizer(settings)),
+        governance.consumer(pseudonymizer(settings)),
     ]
     if settings.smtp_host:
         sender = notifications.SmtpSender(

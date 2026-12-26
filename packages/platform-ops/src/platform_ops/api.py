@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from common_utils.web import ProblemError
@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from platform_ops import analytics, audit, moderation, notifications, search
+from platform_ops import analytics, audit, governance, moderation, notifications, search
 from platform_ops.ports import CorePlatform, Principal
 
 
@@ -224,6 +224,30 @@ def get_consent(ctx: Ctx, user: User) -> analytics.ConsentChoice:
 def set_consent(ctx: Ctx, user: User, body: analytics.ConsentChoice) -> analytics.ConsentChoice:
     with ctx.transaction() as session:
         return analytics.set_consent(session, ctx.pseudonym, user.user_id, body)
+
+
+@router.get("/privacy/export", tags=["privacy"])
+def export_my_data(ctx: Ctx, user: User) -> dict[str, Any]:
+    with ctx.transaction() as session:
+        return governance.export_person(session, ctx.pseudonym, user.user_id)
+
+
+@router.get("/admin/legal-holds", tags=["admin"])
+def list_legal_holds(ctx: Ctx, _: Administrator) -> list[governance.HoldView]:
+    with ctx.transaction() as session:
+        return governance.active_holds(session)
+
+
+@router.post("/admin/legal-holds", status_code=201, tags=["admin"])
+def place_legal_hold(ctx: Ctx, user: Administrator, body: governance.HoldRequest) -> governance.HoldView:
+    with ctx.transaction() as session:
+        return governance.place_hold(session, ctx.pseudonym, user.user_id, body)
+
+
+@router.post("/admin/legal-holds/{hold_id}/release", tags=["admin"])
+def release_legal_hold(ctx: Ctx, user: Administrator, hold_id: UUID) -> governance.HoldView:
+    with ctx.transaction() as session:
+        return governance.release_hold(session, ctx.pseudonym, user.user_id, hold_id)
 
 
 def mount(app: FastAPI, context: Context) -> None:

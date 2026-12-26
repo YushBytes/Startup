@@ -1,0 +1,48 @@
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: healthy system is silent
+    interval: 1m
+    input_series:
+      - { series: 'up{job="api"}', values: "1x30" }
+      - { series: 'http_requests_total{status="200"}', values: "0+600x30" }
+      - { series: 'http_requests_total{status="500"}', values: "0+1x30" }
+      - { series: 'event_queue_depth{consumer="c",status="dead"}', values: "0x30" }
+      - { series: 'event_queue_oldest_seconds{consumer="c"}', values: "2x30" }
+      - { series: "database_up", values: "1x30" }
+    alert_rule_test:
+      - { eval_time: 30m, alertname: ServiceDown }
+      - { eval_time: 30m, alertname: ApiErrors }
+      - { eval_time: 30m, alertname: DeadDeliveries }
+      - { eval_time: 30m, alertname: QueueBacklog }
+      - { eval_time: 30m, alertname: DatabaseDown }
+
+  - name: broken system alerts
+    interval: 1m
+    input_series:
+      - { series: 'http_requests_total{status="200"}', values: "0+90x30" }
+      - { series: 'http_requests_total{status="500"}', values: "0+10x30" }
+      - { series: 'event_queue_depth{consumer="c",status="dead"}', values: "0x10 3x20" }
+      - { series: 'periodic_task_last_success_seconds{task="metrics"}', values: "0x300" }
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ApiErrors", alertstate="firing"})
+        eval_time: 30m
+        exp_samples: [{ value: 1 }]
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DeadDeliveries
+        exp_alerts:
+          - exp_labels: { severity: ticket, consumer: c, status: dead }
+            exp_annotations:
+              summary: c has 3 dead deliveries
+              runbook: docs/runbooks/queue-backlog.md
+      - eval_time: 2h
+        alertname: TaskOverdue
+      - eval_time: 4h
+        alertname: TaskOverdue
+        exp_alerts:
+          - exp_labels: { severity: ticket, task: metrics }
+            exp_annotations:
+              summary: metrics last succeeded 4h 0m 0s ago
+              runbook: docs/runbooks/queue-backlog.md

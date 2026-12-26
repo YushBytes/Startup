@@ -27,6 +27,9 @@ class Action(StrEnum):
     CASE_DECIDED = "moderation.case_decided"
     APPEAL_DECIDED = "moderation.appeal_decided"
     DATASET_EXPORTED = "dataset.exported"
+    HOLD_PLACED = "legal_hold.placed"
+    HOLD_RELEASED = "legal_hold.released"
+    DATA_ERASED = "user.data_erased"
     EVENTS_REPLAYED = "events.replayed"
     EVENTS_REQUEUED = "events.requeued"
 

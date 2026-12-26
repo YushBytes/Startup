@@ -55,7 +55,7 @@ class Consumer:
     event_types: frozenset[str]
     handle: Handler
     timeout: timedelta = timedelta(seconds=30)
-    max_attempts: int = 8
+    max_attempts: int = 10
 
     def retry_delay(self, attempt: int) -> timedelta:
         """2 s, 4 s, 8 s ... up to an hour, with jitter so that failures do not retry together."""

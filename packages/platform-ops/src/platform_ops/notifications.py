@@ -252,7 +252,8 @@ def email_sender(core: CorePlatform, sender: EmailSender, *, sent_from: str, bas
             return
         row.status, row.sent_at = "sent", datetime.now(UTC)
 
-    return Consumer("email-sender", frozenset({"notification.email_requested"}), handle)
+    # 14 attempts span about two hours, long enough for most mail outages.
+    return Consumer("email-sender", frozenset({"notification.email_requested"}), handle, max_attempts=14)
 
 
 # --- inbox ------------------------------------------------------------------------------------------------------------

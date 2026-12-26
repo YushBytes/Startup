@@ -12,7 +12,7 @@ from prometheus_client import REGISTRY, start_http_server
 from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
-from platform_ops import analytics, audit, datasets, outbox, relevance, search
+from platform_ops import analytics, audit, datasets, governance, outbox, relevance, search
 from platform_ops.app import build_consumers, start_observability
 from platform_ops.ports import load_core
 from platform_ops.settings import PlatformSettings, get_settings
@@ -60,6 +60,8 @@ def _parser() -> argparse.ArgumentParser:
     metrics.add_argument("--until", type=date.fromisoformat, default=datetime.now(UTC).date())
     commands.add_parser("quality", help="run the data quality checks; exits 1 on a violation")
 
+    commands.add_parser("retention", help="delete data past its retention period now; the worker does this daily")
+
     dataset = changing("dataset-export", "write a consented dataset for ML; --reason is its purpose")
     dataset.add_argument("folder", type=Path)
     dataset.add_argument("--since", type=_timestamp, required=True)
@@ -75,7 +77,7 @@ def _run_worker(settings: PlatformSettings, engine: Engine, only: list[str] | No
     chosen = [c for name, c in consumers.items() if not only or name in only]
     REGISTRY.register(QueueCollector(engine))
     start_http_server(settings.worker_metrics_port)
-    worker = Worker(engine, chosen, analytics.tasks(), threads=settings.worker_threads)
+    worker = Worker(engine, chosen, analytics.tasks() + governance.tasks(), threads=settings.worker_threads)
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: worker.stop())
     worker.run()
@@ -130,6 +132,9 @@ def _run(args: argparse.Namespace, settings: PlatformSettings, engine: Engine) -
                 session.commit()
                 if any(results.values()):
                     sys.exit(1)
+            case "retention":
+                for table, rows in governance.apply_retention(session).items():
+                    out(f"{table}\t{rows}\n")
             case "dataset-export":
                 manifest = datasets.export(
                     session,

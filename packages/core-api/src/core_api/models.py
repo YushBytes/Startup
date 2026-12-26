@@ -1,0 +1,144 @@
+"""Canonical business records. Person 1 owns these tables; other modules read them through a contract."""
+
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from common_utils.db import Base
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Text, func
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import Mapped, mapped_column
+
+
+def _one_of(column: str, *values: str) -> CheckConstraint:
+    return CheckConstraint(f"{column} IN ({', '.join(repr(v) for v in values)})", name=column)
+
+
+# --- accounts ---------------------------------------------------------------------------------------------------------
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    user_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    # Empty only after erasure. Always lower case, so one address cannot have two accounts.
+    email: Mapped[str | None] = mapped_column(unique=True)
+    password_hash: Mapped[str | None]
+    status: Mapped[str] = mapped_column(server_default="active", default="active")
+    staff_role: Mapped[str | None]
+    email_verified_at: Mapped[datetime | None]
+    # Set when the person asked for deletion. A deactivated account without it can be opened again.
+    deletion_requested_at: Mapped[datetime | None]
+    erased_modules: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}", default=list)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (
+        _one_of("status", "active", "suspended", "deactivated", "erased"),
+        _one_of("staff_role", "moderator", "administrator"),
+        CheckConstraint("email = lower(email)", name="email_lower"),
+        CheckConstraint("status = 'erased' OR (email IS NOT NULL AND password_hash IS NOT NULL)", name="credentials"),
+    )
+
+
+class Token(Base):
+    """Sessions and single-use links. Only a hash is stored, so a database leak does not hand out access."""
+
+    __tablename__ = "user_tokens"
+
+    token_hash: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id", ondelete="CASCADE"))
+    purpose: Mapped[str]
+    # The new address of an email change, the PKCE verifier of a GitHub link, or the encrypted secret of a new
+    # authenticator.
+    data: Mapped[str | None]
+    # When this session passed the second factor. Without it, a session has no staff rights.
+    mfa_at: Mapped[datetime | None]
+    expires_at: Mapped[datetime]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (
+        _one_of(
+            "purpose",
+            "session",
+            "device",
+            "verify_email",
+            "reset_password",
+            "change_email",
+            "mfa_challenge",
+            "mfa_enroll",
+            "github_link",
+        ),
+        Index(None, "user_id", "purpose"),
+        Index(None, "expires_at"),
+    )
+
+
+class MfaFactor(Base):
+    """A person's authenticator app."""
+
+    __tablename__ = "mfa_factors"
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True)
+    encrypted_secret: Mapped[str]
+    # The 30-second step of the last accepted code. Only later codes are accepted, so none works twice.
+    last_timecode: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class RecoveryCode(Base):
+    """Unused codes for someone who lost their authenticator. Only hashes are stored."""
+
+    __tablename__ = "mfa_recovery_codes"
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("mfa_factors.user_id", ondelete="CASCADE"), primary_key=True)
+    code_hash: Mapped[str] = mapped_column(primary_key=True)
+
+
+class RateLimit(Base):
+    """Attempts in the current window. The key is a keyed hash, so no address is stored."""
+
+    __tablename__ = "rate_limits"
+
+    key: Mapped[str] = mapped_column(primary_key=True)
+    hits: Mapped[int]
+    resets_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class GithubLink(Base):
+    __tablename__ = "github_links"
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True)
+    github_id: Mapped[str] = mapped_column(unique=True)
+    login: Mapped[str]
+    encrypted_token: Mapped[str]
+    linked_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class DeveloperProfile(Base):
+    __tablename__ = "developer_profiles"
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"), primary_key=True)
+    username: Mapped[str] = mapped_column(unique=True)
+    display_name: Mapped[str]
+    bio: Mapped[str] = mapped_column(server_default="")
+    links: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    is_public: Mapped[bool] = mapped_column(server_default="true")
+    verification: Mapped[str] = mapped_column(server_default="unverified", default="unverified")
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (_one_of("verification", "unverified", "verified", "rejected"),)
+
+
+class VerificationRecord(Base):
+    """Why a developer is, or is not, shown as verified."""
+
+    __tablename__ = "developer_verifications"
+
+    verification_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("developer_profiles.user_id"), index=True)
+    result: Mapped[str]
+    method: Mapped[str]
+    evidence: Mapped[str]
+    decided_by: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"))
+    decided_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (_one_of("result", "unverified", "verified", "rejected"),)

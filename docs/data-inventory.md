@@ -1,6 +1,6 @@
 # Data inventory
 
-What Person 4's module stores. Retention periods are proposals: **the founders must confirm them with qualified
+What Person 4's and Person 1's modules store. Retention periods are proposals: **the founders must confirm them with qualified
 counsel**, along with the points at the end. A test fails if a table is missing here or a period differs from the code.
 
 | Table | Class | Contents and purpose | Kept |
@@ -24,9 +24,17 @@ counsel**, along with the points at the end. A test fails if a table is missing 
 | `audit_log` | Confidential | Sensitive actions; append-only | 2555 days |
 | `legal_holds` | Confidential | Who is on hold and the case reference | Not deleted |
 | `erasure_requests` | Internal | Proof of erasure; former account ID | Not deleted |
+| `users` | Personal | Email, password hash, role, status | Until erasure; the empty row stays, because the audit log refers to it |
+| `user_tokens` | Credentials | Hashes of sessions and single-use links; a new email address, authenticator secret (encrypted) or GitHub check value while it is being set up. Random device tokens, which say nothing about the device | Until used, or cleared at the next sign-in after it expires. Device tokens: 90 days |
+| `mfa_factors` | Credentials | Encrypted authenticator secret | Until turned off, reset or erasure |
+| `mfa_recovery_codes` | Credentials | Hashes of unused recovery codes | Until used, replaced or erasure |
+| `rate_limits` | Internal | Counts of attempts, under a keyed hash of the network address, email or account | Cleared at the next sign-in after the window ends, which is at most a day |
+| `github_links` | Credentials | GitHub ID, login, encrypted token | Until unlinked or erasure |
+| `developer_profiles` | Public | Username, name, bio, links | Until erasure |
+| `developer_verifications` | Confidential | Who verified a developer, how, and the evidence | Evidence until erasure |
 
-Never stored here: passwords, tokens, card data, source code, email addresses (read from Person 1 when sending), IP
-addresses or device fingerprints. The one exception is the contact a takedown claimant provides.
+Never stored: readable passwords or session tokens, card data, source code, device fingerprints, or readable IP
+addresses (see `rate_limits`). Email addresses are in `users`, and in `user_tokens` while a change waits for its link; Person 4's module reads them when sending. The one exception is the contact a takedown claimant provides.
 
 ## Rights and holds
 

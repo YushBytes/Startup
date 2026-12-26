@@ -56,5 +56,6 @@ for AI suggestions, technical results and access checks still stand. Their route
 | PUT | `/api/v1/admin/users/{user_id}/role` | Administrator | `RoleRequest` | - |
 | POST | `/api/v1/admin/users/{user_id}/mfa/reset` | Administrator | `MfaResetRequest` | - |
 | PUT | `/api/v1/admin/users/{user_id}/status` | Administrator | `StatusRequest` | - |
+| GET | `/api/v1/admin/moderation/decisions/{decision_id}/enforcement` | Administrator | - | `Enforcement` |
 | POST | `/api/v1/admin/developers/{user_id}/verification` | Administrator | `VerificationRequest` | `DeveloperView` |
 | GET | `/api/v1/internal/users/{user_id}/github-token` | Artifact service | - | `GithubToken` |

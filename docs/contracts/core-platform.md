@@ -17,8 +17,12 @@ catalogue methods answer that nothing is published until projects exist. The int
 Point `CORE_ADAPTER` at a factory, for example `core_api.platform_adapter:create`.
 
 An adapter may also have `consumers()`. The worker runs what it returns beside its own consumers. Person 1 uses it to finish
-erasing accounts. **Moderation decisions are recorded but not carried out yet**: until then an administrator suspends a person with
-`PUT /admin/users/{user_id}/status`.
+erasing accounts and to carry out `suspend_user` decisions and overturned appeals.
+
+**Proposed, for Person 4 to agree:** the `notifications` consumer no longer announces a suspension or its reversal. Person 1's
+consumer calls `notifications.notify` in the transaction that changes the account, so nobody is told before it is true. It also
+reads `moderation_decisions`, `moderation_cases` and `moderation_appeals` to check that an event matches a recorded decision. No event
+changed. Decisions about projects, releases and reviews come with later phases.
 
 ## Person 1 calls
 

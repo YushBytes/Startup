@@ -341,6 +341,8 @@ def test_only_administrators_change_roles_and_never_their_own(world: World) -> N
 def test_a_suspended_person_can_only_read_and_appeal(world: World) -> None:
     admin, asha = world.person("admin", "administrator"), world.person("asha", "moderator", developer=True)
     admin.call("PUT", f"/admin/users/{asha.id}/status", {"status": "suspended", "reason_code": "spam"}, 204)
+    asha.get("/me", expect=401)
+    asha = world.sign_in(asha.id, asha.email)
     assert asha.get("/me")["roles"] == ["customer"]
     asha.get("/notifications")
     profile = {"username": "asha", "display_name": "Buy at evil.example"}

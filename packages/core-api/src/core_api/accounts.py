@@ -26,6 +26,7 @@ from core_api import mfa, security
 from core_api.models import (
     DeveloperProfile,
     GithubLink,
+    Suspension,
     User,
     VerificationRecord,
 )
@@ -635,6 +636,11 @@ def set_status(session: Session, actor: UUID | str, user_id: UUID, status: str, 
     if user.status not in ("active", "suspended") and not closed:
         raise ProblemError(409, "account_closed", "This account is closed.")
     _move(session, user, status, actor, reason)
+    if status == "suspended":
+        # They can sign in again, but only to read, appeal, secure or leave the account.
+        security.revoke(session, user_id, "session", "mfa_challenge", "github_link")
+    else:
+        session.execute(update(Suspension).where(Suspension.user_id == user_id).values(holds=False))
     return True
 
 

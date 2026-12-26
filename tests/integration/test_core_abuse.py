@@ -163,6 +163,7 @@ def test_a_suspended_account_can_leave_but_takes_nothing_with_it(world: World, d
     admin, asha = world.person("admin", "administrator"), world.person("asha", developer=True)
     status = f"/admin/users/{asha.id}/status"
     admin.call("PUT", status, {"status": "suspended", "reason_code": "fraud"}, 204)
+    asha = world.sign_in(asha.id, asha.email)
     asha.call("PUT", "/me/developer-profile", {"username": "asha", "display_name": "A"}, 403)
     world.client.post("/api/v1/auth/reactivate", json={"email": asha.email, "password": PASSWORD})
     assert world.user(asha).status == "suspended"

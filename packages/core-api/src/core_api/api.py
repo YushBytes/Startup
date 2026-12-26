@@ -18,7 +18,7 @@ from platform_ops.api import Administrator, Ctx, User
 from platform_ops.notifications import EmailSender
 from pydantic import SecretStr
 
-from core_api import accounts, breaches, limits, mail, mfa, security
+from core_api import accounts, breaches, enforcement, limits, mail, mfa, security
 from core_api.platform_adapter import bearer
 from core_api.settings import CoreSettings
 
@@ -386,6 +386,13 @@ def reset_mfa(
 def set_user_status(ctx: Ctx, admin: Administrator, user_id: UUID, body: accounts.StatusRequest) -> None:
     with ctx.transaction() as session:
         accounts.set_status(session, admin.user_id, user_id, body.status, body.reason_code)
+
+
+@router.get("/admin/moderation/decisions/{decision_id}/enforcement", tags=["admin"])
+def get_enforcement(ctx: Ctx, admin: Administrator, decision_id: UUID) -> enforcement.Enforcement:
+    """Whether a decision to suspend a person, or to undo that, is pending, failed or completed."""
+    with ctx.transaction() as session:
+        return enforcement.state(session, decision_id)
 
 
 @router.post("/admin/developers/{user_id}/verification", tags=["admin"])

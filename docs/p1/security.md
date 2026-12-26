@@ -116,11 +116,33 @@ role. Being staff gives no rights beyond this table.
 
 | Status | Can do |
 | --- | --- |
-| Suspended | Read their own account, appeal, use privacy rights, change password, email or second factor, unlink GitHub, delete the account |
+| Suspended | Every session ends. After signing in again: read their own account, appeal, use privacy rights, change password, email or second factor, unlink GitHub, delete the account |
 | Deactivated | Nothing, until they reactivate. An administrator can suspend the account but not open it |
 | Deletion requested | Nothing. It cannot be undone |
 
 Roles, status, password, email, second factor and GitHub changes are in the audit log, without addresses or secrets.
+
+## Suspension by a moderation decision
+
+Person 4's module records the decision and Person 1's consumer in the worker carries it out. In one transaction it changes the status,
+ends every session, writes the audit entry in the name of the administrator who decided, and creates the notice. If a step fails, none of
+it happened.
+
+`GET /admin/moderation/decisions/{decision_id}/enforcement` shows administrators how far it is:
+
+| State | Meaning |
+| --- | --- |
+| `pending` | Decided, not carried out yet or being retried. The person still has access and has been told nothing |
+| `failed` | Given up after 10 attempts, or refused. The person still has access and has been told nothing |
+| `completed` | The account changed and the person was told |
+| `not_applied` | The account was already closed for good |
+
+- The event alone is not trusted. The decision must be recorded for the same person, and whoever decided must still be an active administrator.
+  Otherwise the delivery goes straight to the dead letters.
+- Copies of an event change nothing more.
+- An overturned appeal restores the earlier status, unless another decision or an administrator keeps the account suspended.
+- **After `failed`:** the alert on dead deliveries fires. Follow [dead deliveries](../runbooks/queue-backlog.md#dead-deliveries), with consumer
+  `core`. If it is urgent, suspend the person with `PUT /admin/users/{user_id}/status`.
 
 ## Examples
 
@@ -218,7 +240,9 @@ When orders are added, both must be refused while a subscription renews, and del
 - A person can receive up to 10 unwanted emails an hour from a stranger.
 - While Have I Been Pwned is down, breached passwords are accepted and not checked again later.
 - A suspended person can delete their account and sign up again. See the proposal below.
-- Moderation decisions about a person are recorded but not carried out. An administrator has to suspend the account.
+- A decision to suspend needs a running worker. Until it runs, or if it fails, the person keeps their access.
+- The 30 days for an appeal start with the decision, not when it is carried out.
+- A person whom an administrator suspends directly gets no email. They learn of it when they sign in.
 - `/docs` is public. It shows routes, not data.
 
 ## Suspended people who sign up again: proposal

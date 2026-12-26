@@ -5,14 +5,15 @@ from uuid import UUID
 from common_utils.db import make_engine
 from common_utils.web import ProblemError
 from event_contracts import EventEnvelope, parse_payload
-from event_contracts.payloads import ErasureCompleted, TargetType
+from event_contracts.payloads import AppealDecided, ErasureCompleted, ModerationDecided, TargetType
 from fastapi import Request
+from platform_ops import notifications
 from platform_ops.ports import NoCore, Principal
 from platform_ops.worker import Consumer
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from core_api import accounts
+from core_api import accounts, enforcement
 from core_api.models import User
 from core_api.settings import get_settings
 
@@ -77,13 +78,25 @@ class CoreAdapter(NoCore):
         return session.scalar(select(User.email).where(User.user_id == user_id, User.email_verified_at.is_not(None)))
 
     def consumers(self) -> list[Consumer]:
-        """Finishes erasing an account. Person 4's worker runs it beside its own consumers."""
+        """Suspends people and finishes erasing accounts. Person 4's worker runs it beside its own consumers."""
 
         def handle(session: Session, event: EventEnvelope) -> None:
-            done = parse_payload(event, ErasureCompleted)
-            accounts.erase(session, done.user_id, done.module, self._erasure_modules)
+            match event.event_type:
+                case "moderation.case_decided":
+                    decided = parse_payload(event, ModerationDecided)
+                    if decided.action == "suspend_user" and enforcement.suspend(session, decided):
+                        notifications.notify(session, self, event)
+                case "moderation.appeal_decided":
+                    appeal = parse_payload(event, AppealDecided)
+                    overturned = appeal.action == "suspend_user" and appeal.outcome == "overturned"
+                    if overturned and enforcement.reinstate(session, appeal):
+                        notifications.notify(session, self, event)
+                case "user.data_erased":
+                    done = parse_payload(event, ErasureCompleted)
+                    accounts.erase(session, done.user_id, done.module, self._erasure_modules)
 
-        return [Consumer("core", frozenset({"user.data_erased"}), handle)]
+        types = {"moderation.case_decided", "moderation.appeal_decided", "user.data_erased"}
+        return [Consumer(enforcement.CONSUMER, frozenset(types), handle)]
 
 
 def create() -> CoreAdapter:

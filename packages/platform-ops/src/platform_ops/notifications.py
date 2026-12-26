@@ -192,7 +192,24 @@ def notifier(core: CorePlatform) -> Consumer:
             "moderation.appeal_decided",
         }
     )
-    return Consumer("notifications", types, lambda session, event: notify(session, core, event))
+
+    def handle(session: Session, event: EventEnvelope) -> None:
+        if not _announced_when_applied(event):
+            notify(session, core, event)
+
+    return Consumer("notifications", types, handle)
+
+
+def _announced_when_applied(event: EventEnvelope) -> bool:
+    """Person 1's consumer calls `notify` for these in the transaction that changes the account. Before that, saying
+    that someone is suspended would be wrong."""
+    match event.event_type:
+        case "moderation.case_decided":
+            return parse_payload(event, p.ModerationDecided).action == "suspend_user"
+        case "moderation.appeal_decided":
+            appeal = parse_payload(event, p.AppealDecided)
+            return appeal.action == "suspend_user" and appeal.outcome == "overturned"
+    return False
 
 
 # --- email ------------------------------------------------------------------------------------------------------------

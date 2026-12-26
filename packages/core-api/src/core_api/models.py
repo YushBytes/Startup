@@ -142,3 +142,18 @@ class VerificationRecord(Base):
     decided_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     __table_args__ = (_one_of("result", "unverified", "verified", "rejected"),)
+
+
+class Suspension(Base):
+    """A moderation decision that was carried out here. It stops a second run and lets an appeal restore the account."""
+
+    __tablename__ = "account_suspensions"
+
+    decision_id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.user_id"), index=True)
+    # Empty when the account was not suspended: it was already closed for good, or the appeal won first.
+    previous_status: Mapped[str | None]
+    # Whether this decision still keeps the account suspended.
+    holds: Mapped[bool] = mapped_column(server_default="false", default=False)
+    reversed_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())

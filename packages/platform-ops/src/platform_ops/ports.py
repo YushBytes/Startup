@@ -11,6 +11,7 @@ from importlib import import_module
 from typing import Literal, Protocol
 from uuid import UUID
 
+from common_utils.web import ProblemError
 from event_contracts.payloads import OfferKind, TargetType
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict
@@ -70,6 +71,28 @@ class CorePlatform(Protocol):
 
     def release_audience(self, session: Session, project_id: UUID) -> Iterable[UUID]:
         """Users with a currently valid entitlement to the project."""
+
+
+class NoCore:
+    """Used until Person 1's adapter exists. Nobody can sign in and the catalogue is empty."""
+
+    def authenticate(self, request: Request) -> Principal:
+        raise ProblemError(401, "unauthenticated", "Sign-in is not connected yet.")
+
+    def published_project(self, session: Session, project_id: UUID) -> PublishedProject | None:
+        return None
+
+    def published_projects(self, session: Session) -> Iterable[PublishedProject]:
+        return ()
+
+    def owner_of(self, session: Session, target_type: TargetType, target_id: UUID) -> UUID | None:
+        return None
+
+    def email_address(self, session: Session, user_id: UUID) -> str | None:
+        return None
+
+    def release_audience(self, session: Session, project_id: UUID) -> Iterable[UUID]:
+        return ()
 
 
 def load_core(path: str) -> CorePlatform:

@@ -49,6 +49,7 @@ def db(engine: Engine) -> Iterator[Engine]:
     yield engine
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     with engine.begin() as conn:
+        conn.execute(text("SET LOCAL app.audit_maintenance = 'on'"))
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
 
 

@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Annotated
+from uuid import UUID
 
 from common_utils.web import ProblemError
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
@@ -11,7 +12,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from platform_ops import search
+from platform_ops import audit, moderation, notifications, search
 from platform_ops.ports import CorePlatform, Principal
 
 
@@ -67,6 +68,108 @@ router = APIRouter(prefix="/api/v1")
 def search_projects(ctx: Ctx, params: Annotated[search.SearchRequest, Query()]) -> search.SearchResponse:
     with ctx.transaction() as session:
         return search.search(session, params, ctx.search_ranking)
+
+
+Page = Annotated[int, Query(ge=1, le=1000)]
+PageSize = Annotated[int, Query(ge=1, le=100)]
+
+
+@router.post("/reports", status_code=201, tags=["reports"])
+def create_report(ctx: Ctx, user: User, body: moderation.ReportRequest) -> moderation.MyReport:
+    with ctx.transaction() as session:
+        return moderation.report(session, ctx.core, user, body)
+
+
+@router.get("/reports/mine", tags=["reports"])
+def list_my_reports(ctx: Ctx, user: User) -> list[moderation.MyReport]:
+    with ctx.transaction() as session:
+        return moderation.my_reports(session, user)
+
+
+@router.post("/moderation/decisions/{decision_id}/appeal", status_code=201, tags=["reports"])
+def create_appeal(ctx: Ctx, user: User, decision_id: UUID, body: moderation.AppealRequest) -> moderation.AppealView:
+    with ctx.transaction() as session:
+        return moderation.appeal(session, ctx.core, user, decision_id, body)
+
+
+@router.get("/moderation/cases", tags=["moderation"])
+def list_cases(
+    ctx: Ctx, _: Moderator, status: moderation.CaseStatus = "open", page: Page = 1, page_size: PageSize = 50
+) -> list[moderation.CaseSummary]:
+    with ctx.transaction() as session:
+        return moderation.queue(session, status, page, page_size)
+
+
+@router.get("/moderation/cases/{case_id}", tags=["moderation"])
+def get_case(ctx: Ctx, _: Moderator, case_id: UUID) -> moderation.CaseDetail:
+    with ctx.transaction() as session:
+        return moderation.detail(session, case_id)
+
+
+@router.post("/moderation/cases/{case_id}/assign", tags=["moderation"])
+def assign_case(ctx: Ctx, user: Moderator, case_id: UUID) -> moderation.CaseSummary:
+    with ctx.transaction() as session:
+        return moderation.assign(session, ctx.core, user, case_id)
+
+
+@router.post("/moderation/cases/{case_id}/decision", status_code=201, tags=["moderation"])
+def decide_case(ctx: Ctx, user: Moderator, case_id: UUID, body: moderation.DecisionRequest) -> moderation.CaseDetail:
+    with ctx.transaction() as session:
+        return moderation.decide(session, ctx.core, user, case_id, body)
+
+
+@router.get("/moderation/appeals", tags=["moderation"])
+def list_open_appeals(ctx: Ctx, _: Moderator) -> list[moderation.AppealView]:
+    with ctx.transaction() as session:
+        return moderation.open_appeals(session)
+
+
+@router.post("/moderation/appeals/{decision_id}/decision", status_code=201, tags=["moderation"])
+def decide_appeal(
+    ctx: Ctx, user: Moderator, decision_id: UUID, body: moderation.AppealDecisionRequest
+) -> moderation.AppealView:
+    with ctx.transaction() as session:
+        return moderation.decide_appeal(session, ctx.core, user, decision_id, body)
+
+
+@router.get("/admin/audit", tags=["admin"])
+def list_audit_entries(
+    ctx: Ctx,
+    _: Administrator,
+    action: audit.Action | None = None,
+    actor: str | None = None,
+    target_id: str | None = None,
+    before: Annotated[int | None, Query(description="Return entries older than this ID")] = None,
+    limit: PageSize = 50,
+) -> list[audit.AuditView]:
+    with ctx.transaction() as session:
+        return audit.find(session, action=action, actor=actor, target_id=target_id, before=before, limit=limit)
+
+
+@router.get("/notifications", tags=["notifications"])
+def list_notifications(
+    ctx: Ctx, user: User, unread: bool = False, page: Page = 1, page_size: PageSize = 20
+) -> notifications.Inbox:
+    with ctx.transaction() as session:
+        return notifications.inbox(session, user.user_id, unread_only=unread, page=page, page_size=page_size)
+
+
+@router.post("/notifications/{notification_id}/read", status_code=204, tags=["notifications"])
+def read_notification(ctx: Ctx, user: User, notification_id: UUID) -> None:
+    with ctx.transaction() as session:
+        notifications.mark_read(session, user.user_id, notification_id)
+
+
+@router.get("/notifications/preferences", tags=["notifications"])
+def get_email_preferences(ctx: Ctx, user: User) -> notifications.EmailPreferences:
+    with ctx.transaction() as session:
+        return notifications.get_preferences(session, user.user_id)
+
+
+@router.put("/notifications/preferences", tags=["notifications"])
+def set_email_preferences(ctx: Ctx, user: User, body: notifications.EmailPreferences) -> notifications.EmailPreferences:
+    with ctx.transaction() as session:
+        return notifications.set_preferences(session, user.user_id, body)
 
 
 def mount(app: FastAPI, context: Context) -> None:

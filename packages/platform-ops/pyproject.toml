@@ -3,7 +3,7 @@ name = "platform-ops"
 version = "0.1.0"
 description = "Events, search, analytics, trust, notifications and governance"
 requires-python = ">=3.13"
-dependencies = ["common-utils", "event-contracts"]
+dependencies = ["common-utils", "event-contracts", "uvicorn>=0.34"]
 
 [project.scripts]
 platform-ops = "platform_ops.cli:main"

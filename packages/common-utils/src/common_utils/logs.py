@@ -34,13 +34,13 @@ def scrub(text: str) -> str:
     return text
 
 
-def _clean(key: str, value: Any) -> Any:
+def redact(key: str, value: Any) -> Any:
     if _SENSITIVE_KEY.search(key):
         return "[redacted]"
     if isinstance(value, dict):
-        return {str(k): _clean(str(k), v) for k, v in value.items()}
+        return {str(k): redact(str(k), v) for k, v in value.items()}
     if isinstance(value, list | tuple):
-        return [_clean(key, v) for v in value]
+        return [redact(key, v) for v in value]
     if value is None or isinstance(value, bool | int | float):
         return value
     return scrub(str(value))
@@ -77,7 +77,7 @@ class JsonFormatter(logging.Formatter):
             line["trace_id"] = trace.format_trace_id(span.trace_id)
         for key, value in vars(record).items():
             if key not in _STANDARD and key not in line:
-                line[key] = _clean(key, value)
+                line[key] = redact(key, value)
         if record.exc_info and record.exc_info[1]:
             line["error"] = describe_exception(record.exc_info[1])
             line["stack"] = _frames(record.exc_info[2])

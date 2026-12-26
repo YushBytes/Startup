@@ -132,6 +132,17 @@ class ModerationDecided(Payload):
     reason_code: Code
 
 
+class AppealDecided(Payload):
+    """On `overturned`, the module that applied `action` must reverse it."""
+
+    case_id: UUID
+    decision_id: UUID
+    target_type: TargetType
+    target_id: UUID
+    action: ModerationAction
+    outcome: Literal["upheld", "overturned"]
+
+
 class ErasureCompleted(Payload):
     user_id: UUID
     module: Code

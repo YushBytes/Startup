@@ -213,7 +213,8 @@ response; a failure is logged and the person asks for another. Locally, without 
 
 - **Deactivate** hides the developer profile and ends all sessions.
 - **Delete** also erases personal data, after every module has finished its part and unless a legal hold applies. The audit log
-  stays, linked to an empty account.
+  stays, linked to an empty account. Projects are [closed, not deleted](projects.md), and the owner has to confirm that when others work
+  on them.
 
 When orders are added, both must be refused while a subscription renews, and deletion while money is owed to the person.
 

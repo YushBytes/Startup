@@ -6,6 +6,7 @@ import logging
 import re
 import secrets
 import unicodedata
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, Self, cast
 from urllib.parse import urlencode
@@ -182,6 +183,12 @@ class ResetRequest(TokenRequest):
 
 class PasswordConfirmation(SecretRequest):
     current_password: SecretStr = Field(max_length=256)
+
+
+class DeleteAccountRequest(PasswordConfirmation):
+    close_shared_projects: bool = Field(
+        default=False, description="Needed when others work on your projects: these close for good"
+    )
 
 
 class ChangePasswordRequest(PasswordConfirmation):
@@ -862,14 +869,47 @@ def deactivate(session: Session, user_id: UUID, r: PasswordConfirmation) -> None
 # --- erasure ----------------------------------------------------------------------------------------------------------
 
 
-def request_erasure(session: Session, user_id: UUID, r: PasswordConfirmation) -> None:
+def request_erasure(session: Session, user_id: UUID, r: DeleteAccountRequest) -> None:
     """Close the account for good. Its data goes once every module has erased its own part (see `erase`)."""
     user = get_user(session, user_id, lock=True)
     _check_password(user, r.current_password)
+    shared = select(Collaborator.project_id).join(Project).where(Project.owner_id == user_id).limit(1)
+    if session.scalar(shared) and not r.close_shared_projects:
+        raise ProblemError(
+            409, "shared_projects", "Others work on your projects. Confirm that these close for good, or remove them."
+        )
     user.deletion_requested_at = datetime.now(UTC)
     _move(session, user, "deactivated", user_id, "deletion requested")
     security.revoke(session, user_id)
     outbox.publish(session, "user.deletion_requested", UserRef(user_id=user_id))
+
+
+def empty_if_unshared(session: Session, project: Project) -> None:
+    """A closed project keeps its title only while someone still works with it."""
+    if project.closed_at and not session.scalar(
+        select(Collaborator.user_id).where(Collaborator.project_id == project.project_id).limit(1)
+    ):
+        project.title = "Deleted project"
+
+
+def _leave_projects(session: Session, user_id: UUID, projects: Sequence[Project]) -> None:
+    """End the person's memberships and close what they own. No project is deleted."""
+    owned = [project.project_id for project in projects if project.owner_id == user_id]
+    session.execute(delete(Collaborator).where(Collaborator.user_id == user_id))
+    session.execute(delete(Invitation).where((Invitation.user_id == user_id) | Invitation.project_id.in_(owned)))
+    for project in projects:
+        if project.owner_id == user_id:
+            project.closed_at = datetime.now(UTC)
+            audit.record(
+                session,
+                audit.Action.PROJECT_TEAM_CHANGED,
+                actor="system",
+                target_type="project",
+                target_id=project.project_id,
+                reason="the owner's account was deleted",
+                details={"change": "closed"},
+            )
+        empty_if_unshared(session, project)
 
 
 def erase(session: Session, user_id: UUID, module: str, required: frozenset[str]) -> None:
@@ -877,16 +917,21 @@ def erase(session: Session, user_id: UUID, module: str, required: frozenset[str]
 
     The row itself stays, without personal data, because the audit log refers to it.
     """
+    # Projects before the account, the order in which every project change locks them.
+    member = select(Collaborator.project_id).where(Collaborator.user_id == user_id)
+    projects = session.scalars(
+        select(Project)
+        .where((Project.owner_id == user_id) | Project.project_id.in_(member))
+        .order_by(Project.project_id)
+        .with_for_update()
+    ).all()
     user = get_user(session, user_id, lock=True)
     if user.status != "deactivated" or user.deletion_requested_at is None:
         return
     user.erased_modules = sorted({*user.erased_modules, module})
     if not required <= set(user.erased_modules):
         return
-    # shortcut: nothing can be published or sold yet, so projects may go. Phase 4 has to keep what customers bought.
-    session.execute(delete(Project).where(Project.owner_id == user_id))
-    session.execute(delete(Collaborator).where(Collaborator.user_id == user_id))
-    session.execute(delete(Invitation).where(Invitation.user_id == user_id))
+    _leave_projects(session, user_id, projects)
     session.execute(delete(GithubLink).where(GithubLink.user_id == user_id))
     mfa.disable(session, user_id)
     security.revoke(session, user_id)

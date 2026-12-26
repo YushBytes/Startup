@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from core_api.accounts import Line, Request, Username, get_user, require_verified_email
+from core_api.accounts import Line, Request, Username, empty_if_unshared, get_user, require_verified_email
 from core_api.models import Collaborator, DeveloperProfile, Invitation, Project, User
 
 INVITATION_LIFETIME = timedelta(days=14)
@@ -33,6 +33,7 @@ class ProjectView(BaseModel):
     title: str
     your_role: Role
     read_only: bool = Field(description="The owner's account is not active, so nobody can change the project")
+    closed_at: datetime | None = Field(description="The owner's account was deleted: read-only for good")
     created_at: datetime
     updated_at: datetime
 
@@ -85,12 +86,14 @@ class ProjectAccess(BaseModel):
 # --- permission -------------------------------------------------------------------------------------------------------
 
 
-def _active(session: Session, user_id: UUID) -> bool:
-    return session.scalar(select(User.status).where(User.user_id == user_id)) == "active"
+def _active(session: Session, user_id: UUID, *, lock: bool = False) -> bool:
+    """With `lock`, the account cannot be closed or suspended until this change is finished."""
+    query = select(User.status).where(User.user_id == user_id)
+    return session.scalar(query.with_for_update(read=True) if lock else query) == "active"
 
 
-def _role(session: Session, user_id: UUID, project: Project) -> Role | None:
-    if not _active(session, user_id):
+def _role(session: Session, user_id: UUID, project: Project, lock: bool) -> Role | None:
+    if not _active(session, user_id, lock=lock):
         return None
     if project.owner_id == user_id:
         return "owner"
@@ -103,15 +106,18 @@ def _role(session: Session, user_id: UUID, project: Project) -> Role | None:
 def load(session: Session, user_id: UUID, project_id: UUID, need: Need, *, lock: bool = False) -> tuple[Project, Role]:
     """The one permission check for projects. Outsiders get 404, so nobody can test which IDs exist.
 
-    Every change locks the project first, so a removed collaborator cannot finish a change that started earlier.
+    Every change locks the project, then the accounts of the person and the owner (shared, so these locks cannot block
+    each other). Someone who was removed or closed their account cannot finish a change that started earlier.
     """
     project = session.get(Project, project_id, with_for_update=lock)
-    role = _role(session, user_id, project) if project else None
+    role = _role(session, user_id, project, lock) if project else None
     if project is None or role is None:
         raise NOT_FOUND
     if (need == "own" and role != "owner") or (need == "edit" and role == "viewer"):
         raise ProblemError(403, "forbidden", "Your role on this project does not allow this.")
-    if need != "view" and not _active(session, project.owner_id):
+    if need != "view" and project.closed_at:
+        raise ProblemError(409, "project_closed", "The owner's account was deleted. The project is read-only for good.")
+    if need != "view" and not _active(session, project.owner_id, lock=lock):
         raise ProblemError(409, "owner_unavailable", "The owner's account is not active, so the project is read-only.")
     return project, role
 
@@ -132,6 +138,7 @@ def _view(session: Session, project: Project, role: Role) -> ProjectView:
         title=project.title,
         your_role=role,
         read_only=not _active(session, project.owner_id),
+        closed_at=project.closed_at,
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
@@ -231,6 +238,7 @@ def remove(session: Session, user: Principal, project_id: UUID, user_id: UUID) -
     leaving = user.user_id == user_id
     project, _ = load(session, user.user_id, project_id, "view" if leaving else "own", lock=True)
     session.delete(_member(session, project_id, user_id))
+    empty_if_unshared(session, project)
     _record(session, user.user_id, project_id, "left" if leaving else "removed", user_id, None)
     _membership_changed(session, project, user_id, None)
 
@@ -244,6 +252,7 @@ def invite(session: Session, user: Principal, project_id: UUID, r: InvitationReq
         select(DeveloperProfile)
         .join(User, User.user_id == DeveloperProfile.user_id)
         .where(DeveloperProfile.username == r.username, User.status == "active")
+        .with_for_update(read=True, of=User)
     )
     if person is None:  # the same answer for closed accounts
         raise ProblemError(404, "not_found", "No developer who can be invited has this username.")
@@ -331,9 +340,9 @@ def answer(session: Session, user: Principal, invitation_id: UUID, *, accept: bo
     if project is None or invitation is None or invitation.expires_at <= datetime.now(UTC):
         raise NO_INVITATION
     if accept:
-        if not _active(session, project.owner_id):
+        if not _active(session, project.owner_id, lock=True):
             raise NO_INVITATION
-        if get_user(session, user.user_id, lock=True).status != "active":
+        if not _active(session, user.user_id, lock=True):
             raise ProblemError(403, "forbidden", "Your account is not active.")
         role = cast(CollaboratorRole, invitation.role)
         session.add(Collaborator(project_id=project.project_id, user_id=user.user_id, role=role))

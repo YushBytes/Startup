@@ -67,13 +67,41 @@ service function uses it. Each request reads the role again, and each change loc
 | Account | Effect |
 | --- | --- |
 | Owner suspended or deactivated | The project becomes read-only for everyone, and open invitations stop working. Collaborators can still look and leave. It is undone when the account is active again |
-| Owner deleted | The projects are deleted once every module has erased its part. **Phase 4 must change this** before anything can be sold |
+| Owner deleted | See below |
 | Collaborator suspended or deactivated | No access until the account is active again. The membership stays |
-| Collaborator deleted | Memberships and invitations are deleted |
+| Collaborator deleted | Memberships and invitations are deleted. The project goes on |
+
+### When the owner's account is deleted
+
+**No project is ever deleted**, and the database refuses to delete one that has a team. Releases, purchases and licences will point to
+`project_id`, so it must stay valid.
+
+1. **Asking.** If others work on the owner's projects, `POST /me/delete` answers 409 `shared_projects`. The website explains that these
+   projects close for good and repeats the request with `close_shared_projects: true`. The owner can also remove the others first. This
+   informs the owner. It never stops them from deleting the account.
+2. **At once.** The owner is signed out and nobody can change the projects. Their open invitations stop working.
+3. **When every module has erased its part.** The projects get `closed_at`. Invitations are deleted. The team can still look and leave.
+4. **The title** stays only while someone still works on the project. After that it becomes `Deleted project`.
+
+What remains is the project ID, its dates, and the ID of an emptied account. No name or email. Nobody becomes the owner automatically:
+a collaborator never agreed to that, and it would hand over a developer's work and later their customers. A legal hold stops step 3.
+
+Project changes lock the project first and then the accounts involved. So a deletion waits for a change that is under way, and every later
+change is refused.
+
+**Needs approval from the founders** (what is built is the cautious default):
+
+| Question | Built now | Proposal |
+| --- | --- | --- |
+| How long may a team keep a closed project? | Until the last person leaves | 12 months, with a notice before |
+| Should the team hear about it? | They see it in the project | A notice when the owner asks for the deletion. It needs a change by Person 4 |
+| May someone take over? | No | Only through an ownership transfer, below, before the deletion |
+| What about projects with customers? | Nothing can be sold yet | Phase 4 and later: customers keep what they bought, and sales stop. With counsel: what the owner still owes |
+| How long do the empty project rows stay? | For good, without personal details | The same as the emptied accounts |
 
 ### Changing the owner: not built
 
-The product requirements do not mention it. Until they do, an owner who wants to leave has to keep the account or lose the project. If the
+The product requirements do not mention it. Until they do, an owner who deletes the account closes the projects for good. If the
 founders want it, it needs at least:
 
 1. The new owner is an active developer and already a collaborator, and accepts.
@@ -94,6 +122,34 @@ announced without being carried out. Phase 4 adds both together.
 
 ## Known limits
 
-- A username that someone gives up can be taken by someone else at once. Old links then lead to the new person.
+- A username that someone gives up can be taken by someone else at once. See the proposal below.
+- Deleting an account does not send `project.membership_changed`. Modules learn of it from `user.deletion_requested`.
 - A developer cannot delete a single project.
 - The owner is not told when an invitation is accepted or declined. They see it in the team list.
+
+## Usernames that are given up: proposal
+
+**Not built. The product requirements only ask for unique usernames, and a reservation keeps data, so the founders must decide.**
+
+The risk: a developer changes `asha` to `asha-dev`, or deletes the account, and a stranger takes `asha`. Old links, bookmarks and mentions
+then lead to the stranger. The owner of a project could also invite the stranger by mistake.
+
+What already limits it, and is tested:
+
+- The new holder gets only the name. The badge, projects, invitations and profile text stay with the first person.
+- A verification ends when the username changes, so a badge cannot travel either way.
+- All modules use `user_id` and `project_id`, never usernames.
+- `deleted-<id>`, the name of an emptied account, is too long for anyone to choose. A name is not free while a deletion is under way.
+- Names such as `admin` and `support` are reserved.
+
+| Question | Proposal |
+| --- | --- |
+| After a change of username | Keep the old name for the same account for 90 days. Only they can take it back. The old link gives 404, and no redirect |
+| How often may a username change? | Once in 30 days, so that nobody collects names |
+| After an account is deleted | Keep only a keyed hash of the name for 90 days, then delete it. The first person cannot reclaim it either |
+| Verified, or later with customers | 12 months instead of 90 days |
+| Trademarks and impersonation | A report to moderators. Never by who asks first |
+| Rights | Say so in the privacy notice. Counsel confirms that the hash is acceptable after a deletion |
+
+Until then, the website should warn before a change that the old name becomes free at once, and show the display name and verified link
+when someone is invited.

@@ -50,7 +50,7 @@ for AI suggestions, technical results and access checks still stand. Their route
 | POST | `/api/v1/me/mfa/recovery-codes` | Signed in | `MfaChange` | `RecoveryCodes` |
 | POST | `/api/v1/me/mfa/disable` | Signed in | `MfaChange` | `SessionToken` |
 | POST | `/api/v1/me/deactivate` | Signed in | `PasswordConfirmation` | - |
-| POST | `/api/v1/me/delete` | Signed in | `PasswordConfirmation` | - |
+| POST | `/api/v1/me/delete` | Signed in | `DeleteAccountRequest` | - |
 | PUT | `/api/v1/me/developer-profile` | Signed in | `ProfileRequest` | `DeveloperView` |
 | POST | `/api/v1/me/github/start` | Signed in | - | `GithubStart` |
 | POST | `/api/v1/me/github/finish` | Signed in | `GithubCallback` | - |

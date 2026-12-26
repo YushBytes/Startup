@@ -172,13 +172,18 @@ class Suspension(Base):
 
 
 class Project(Base):
-    """One piece of software. The catalogue fields are added with the catalogue."""
+    """One piece of software. The catalogue fields are added with the catalogue.
+
+    The row is never deleted: releases, purchases and the audit log need the ID after the owner is gone.
+    """
 
     __tablename__ = "projects"
 
     project_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     owner_id: Mapped[UUID] = mapped_column(ForeignKey("developer_profiles.user_id"), index=True)
     title: Mapped[str]
+    # Set when the owner's account is erased. Nobody can change the project from then on.
+    closed_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
@@ -186,7 +191,7 @@ class Project(Base):
 class Collaborator(Base):
     __tablename__ = "project_collaborators"
 
-    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id, ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id), primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("developer_profiles.user_id"), primary_key=True, index=True)
     role: Mapped[str]
     joined_at: Mapped[datetime] = mapped_column(server_default=func.now())
@@ -200,7 +205,7 @@ class Invitation(Base):
     __tablename__ = "project_invitations"
 
     invitation_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id, ondelete="CASCADE"))
+    project_id: Mapped[UUID] = mapped_column(ForeignKey(Project.project_id))
     user_id: Mapped[UUID] = mapped_column(ForeignKey("developer_profiles.user_id"), index=True)
     role: Mapped[str]
     expires_at: Mapped[datetime]

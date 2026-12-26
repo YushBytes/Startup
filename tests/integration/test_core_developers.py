@@ -148,3 +148,34 @@ def test_only_an_administrator_with_a_second_factor_verifies(world: World, db: E
         conn.execute(text("UPDATE user_tokens SET mfa_at = NULL WHERE user_id = :u"), {"u": admin.id})
     verify(admin, asha, expect=401)
     assert public(world)["verified"] is None
+
+
+def test_a_username_that_was_given_up_brings_nothing_with_it(world: World) -> None:
+    """Whoever takes the name gets the name only: no badge, project, invitation or profile text."""
+    admin, asha = world.person("admin", "administrator"), world.person("asha")
+    ravi, mina = world.person("ravi"), world.person("mina", developer=True)
+    save(asha, bio="Ten years of invoices")
+    verify(admin, asha)
+    hers = asha.post("/projects", {"title": "Invoice Kit"}, 201)["project_id"]
+    his = mina.post("/projects", {"title": "Mina Kit"}, 201)["project_id"]
+    invitation = mina.post(f"/projects/{his}/invitations", {"username": "asha", "role": "editor"}, 201)["invitation_id"]
+    save(asha, username="asha-new")
+    save(ravi, display_name="Someone else", portfolio_url=None)
+
+    seen = public(world)
+    assert (seen["user_id"], seen["verified"], seen["bio"]) == (str(ravi.id), None, "")
+    ravi.get(f"/projects/{hers}", expect=404)
+    ravi.post(f"/invitations/{invitation}/accept", expect=404)
+    asha.post(f"/invitations/{invitation}/accept", expect=204)  # it was meant for the person, not the name
+
+
+def test_nobody_can_pose_as_a_deleted_developer(world: World, db: Engine) -> None:
+    asha, ravi = world.person("asha", developer=True), world.person("ravi")
+    asha.post("/me/delete", {"current_password": PASSWORD}, 202)
+    save(ravi, 409)  # not free while the account is being erased
+    world.work()
+    with db.connect() as conn:
+        placeholder = conn.scalar(text("SELECT username FROM developer_profiles WHERE user_id = :u"), {"u": asha.id})
+    assert placeholder == f"deleted-{asha.id}"
+    save(ravi, 422, username=placeholder)
+    public(world, placeholder, expect=404)

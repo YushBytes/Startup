@@ -33,7 +33,7 @@ counsel**, along with the points at the end. A test fails if a table is missing 
 | `github_links` | Credentials | GitHub ID, login, encrypted token | Until unlinked or erasure |
 | `developer_profiles` | Public | Username, name, headline, bio, links | Until erasure |
 | `developer_verifications` | Confidential | Who verified a developer, how, the checked link and the evidence | Link and evidence until erasure |
-| `projects` | Confidential | Owner and title | Until the owner's erasure |
+| `projects` | Confidential | Owner and title | The title until the owner's erasure, or until the last collaborator leaves if that is later. The row stays with an ID that leads to an empty account |
 | `project_collaborators` | Confidential | Who works on a project, and their role | Until removed or erasure |
 | `project_invitations` | Confidential | Open invitations | Until answered or withdrawn; expired ones until the next invitation for the project, or erasure |
 

@@ -6,8 +6,12 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from core_api import accounts, projects
+from platform_ops.ports import Principal
+from pydantic import SecretStr
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from tests.core import PASSWORD, Person, World
 
@@ -226,18 +230,163 @@ def test_suspended_and_closed_accounts(world: World) -> None:
     invite(asha, project_id, "mina", expect=404)
 
 
-def test_erasing_accounts(world: World, db: Engine) -> None:
-    asha, ravi = world.person("asha", developer=True), world.person("ravi", developer=True)
-    hers, his = project(asha), project(ravi)
-    join(asha, hers, ravi, "ravi")
-    join(ravi, his, asha, "asha")
-    ravi.post("/me/delete", {"current_password": PASSWORD}, 202)
+def delete_account(person: Person, expect: int = 202, **confirm: bool) -> Any:
+    return person.post("/me/delete", {"current_password": PASSWORD, **confirm}, expect)
+
+
+def test_deleting_an_owner_closes_shared_projects_and_keeps_them(world: World, db: Engine) -> None:
+    admin, asha = world.person("admin", "administrator"), world.person("asha", developer=True)
+    ravi, mina = world.person("ravi", developer=True), world.person("mina", developer=True)
+    shared, alone = project(asha, "Shared Kit"), project(asha, "Asha Private Plan")
+    join(asha, shared, ravi, "ravi")
+    waiting = invite(asha, shared, "mina")["invitation_id"]
+
+    assert delete_account(asha, 409)["code"] == "shared_projects"  # never by surprise
+    asha.call("PATCH", f"/projects/{shared}", {"title": "Shared Kit 2"})  # and nothing has happened yet
+    delete_account(asha, close_shared_projects=True)
+    asha.get(f"/projects/{shared}", expect=401)
+    assert ravi.call("PATCH", f"/projects/{shared}", {"title": "Mine now"}, 409)["code"] == "owner_unavailable"
     world.work()
-    assert team(asha, hers) == {}
-    assert [p["project_id"] for p in asha.get("/projects")] == [hers]  # his is gone
+
+    seen = ravi.get(f"/projects/{shared}")
+    assert (seen["title"], seen["owner_id"], seen["your_role"]) == ("Shared Kit 2", str(asha.id), "editor")
+    assert seen["read_only"] is True and seen["closed_at"]
+    assert team(ravi, shared) == {"ravi": "editor"}
+    assert ravi.call("PATCH", f"/projects/{shared}", {"title": "Mine now"}, 409)["code"] == "project_closed"
+    ravi.post(f"/projects/{shared}/invitations", {"username": "mina", "role": "viewer"}, 403)
+    ravi.call("PUT", f"/projects/{shared}/collaborators/{ravi.id}", {"role": "viewer"}, 403)
+    reply = world.client.post(f"/api/v1/internal/projects/{shared}/access", headers=ravi.headers | ARTIFACTS)
+    assert reply.json()["can_edit"] is False
+    mina.post(f"/invitations/{waiting}/accept", expect=404)
     with db.connect() as conn:
-        assert conn.scalar(text("SELECT count(*) FROM projects")) == 1
+        titles = dict(
+            conn.execute(text("SELECT project_id::text, title FROM projects WHERE closed_at IS NOT NULL")).all()
+        )
+        assert titles == {shared: "Shared Kit 2", alone: "Deleted project"}  # nobody else needs the second one
+        assert conn.scalar(text("SELECT count(*) FROM project_invitations")) == 0
+    entries = admin.get(f"/admin/audit?target_id={shared}")
+    assert (entries[0]["details"]["change"], entries[0]["actor"]) == ("closed", "system")
+
+    ravi.call("DELETE", f"/projects/{shared}/collaborators/{ravi.id}", expect=204)
+    with db.connect() as conn:  # the last one left, so nobody needs the title any more
+        assert set(conn.execute(text("SELECT title FROM projects")).scalars()) == {"Deleted project"}
+
+
+def test_deleting_a_collaborator_leaves_the_project_alone(world: World, db: Engine) -> None:
+    asha, ravi = world.person("asha", developer=True), world.person("ravi", developer=True)
+    mina = world.person("mina", developer=True)
+    project_id = project(asha)
+    join(asha, project_id, ravi, "ravi")
+    join(asha, project_id, mina, "mina", "viewer")
+    delete_account(ravi)  # owns nothing that is shared, so nothing to confirm
+    world.work()
+    assert team(asha, project_id) == {"mina": "viewer"}
+    found = asha.get(f"/projects/{project_id}")
+    assert (found["title"], found["read_only"], found["closed_at"]) == ("Invoice Kit", False, None)
+
+    delete_account(asha, close_shared_projects=True)
+    world.work()
+    assert mina.get(f"/projects/{project_id}")["title"] == "Invoice Kit"
+    delete_account(mina)
+    world.work()
+    with db.connect() as conn:
+        assert conn.execute(text("SELECT title FROM projects")).scalars().all() == ["Deleted project"]
         assert conn.scalar(text("SELECT count(*) FROM project_collaborators")) == 0
+
+
+def test_a_legal_hold_keeps_the_projects_as_they_are(world: World) -> None:
+    admin, asha = world.person("admin", "administrator"), world.person("asha", developer=True)
+    ravi = world.person("ravi", developer=True)
+    project_id = project(asha)
+    join(asha, project_id, ravi, "ravi")
+    admin.post("/admin/legal-holds", {"user_id": str(asha.id), "reason": "case 1"}, 201)
+    delete_account(asha, close_shared_projects=True)
+    world.work()
+    found = ravi.get(f"/projects/{project_id}")
+    assert (found["title"], found["read_only"], found["closed_at"]) == ("Invoice Kit", True, None)
+
+
+def test_a_deletion_and_a_change_wait_for_each_other(world: World, db: Engine) -> None:
+    asha, ravi = world.person("asha", developer=True), world.person("ravi", developer=True)
+    project_id = UUID(project(asha))
+    join(asha, str(project_id), ravi, "ravi")
+    editor = Principal(user_id=ravi.id, roles=frozenset())
+    path = f"/projects/{project_id}"
+    with ThreadPoolExecutor(1) as pool:
+        with Session(db) as session, session.begin():  # a change is under way when the owner deletes the account
+            projects.rename(session, editor, project_id, projects.ProjectRequest(title="In time"))
+            deletion = pool.submit(delete_account, asha, 202, close_shared_projects=True)
+            with pytest.raises(TimeoutError):
+                deletion.result(1)
+        deletion.result(20)
+    assert ravi.call("PATCH", path, {"title": "Too late"}, 409)["code"] == "owner_unavailable"
+    assert ravi.get(path)["title"] == "In time"
+
+
+def test_a_change_waits_for_a_deletion_under_way(world: World, db: Engine) -> None:
+    asha, ravi = world.person("asha", developer=True), world.person("ravi", developer=True)
+    mina = world.person("mina", developer=True)
+    project_id = project(asha)
+    join(asha, project_id, ravi, "ravi")
+    waiting = invite(asha, project_id, "mina")["invitation_id"]
+    confirmed = accounts.DeleteAccountRequest(current_password=SecretStr(PASSWORD), close_shared_projects=True)
+    with ThreadPoolExecutor(2) as pool:
+        with Session(db) as session, session.begin():
+            accounts.request_erasure(session, asha.id, confirmed)
+            change = pool.submit(ravi.call, "PATCH", f"/projects/{project_id}", {"title": "Too late"}, 409)
+            accept = pool.submit(mina.post, f"/invitations/{waiting}/accept", None, 404)
+            with pytest.raises(TimeoutError):
+                change.result(1)
+        assert change.result(20)["code"] == "owner_unavailable"
+        accept.result(20)
+    assert team(ravi, project_id) == {"ravi": "editor"}
+
+
+def test_an_invitation_under_way_does_not_outlive_the_invited_account(world: World, db: Engine) -> None:
+    asha, ravi = world.person("asha", developer=True), world.person("ravi", developer=True)
+    project_id = UUID(project(asha))
+    owner = Principal(user_id=asha.id, roles=frozenset())
+    with ThreadPoolExecutor(1) as pool:
+        with Session(db) as session, session.begin():
+            projects.invite(session, owner, project_id, projects.InvitationRequest(username="ravi", role="editor"))
+            deletion = pool.submit(delete_account, ravi)
+            with pytest.raises(TimeoutError):
+                deletion.result(1)
+        deletion.result(20)
+    world.work()
+    with db.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM project_invitations")) == 0
+
+
+def test_erasing_two_accounts_while_their_projects_change(world: World, db: Engine) -> None:
+    """Both own a project the other works on, which would deadlock if the locks had no fixed order."""
+    asha, ravi = world.person("asha", developer=True), world.person("ravi", developer=True)
+    mina = world.person("mina", developer=True)
+    shared = []
+    for owner, other, name in ((asha, ravi, "ravi"), (ravi, asha, "asha")) * 3:
+        shared.append(project(owner))
+        join(owner, shared[-1], other, name)
+        join(owner, shared[-1], mina, "mina")
+    delete_account(asha, close_shared_projects=True)
+    delete_account(ravi, close_shared_projects=True)
+    modules = world.settings.erasure_modules
+
+    def erase(person: Person) -> None:
+        for module in modules:
+            with Session(db) as session, session.begin():
+                accounts.erase(session, person.id, module, modules)
+
+    with ThreadPoolExecutor(8) as pool:
+        done = [pool.submit(erase, p) for p in (asha, ravi)]
+        done += [pool.submit(mina.call, "DELETE", f"/projects/{p}/collaborators/{mina.id}", None, 204) for p in shared]
+        for result in done:
+            result.result(30)
+    with db.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM project_collaborators")) == 0
+        assert (
+            conn.execute(text("SELECT title, closed_at IS NOT NULL FROM projects")).all()
+            == [("Deleted project", True)] * 6
+        )
 
 
 def test_the_database_refuses_broken_teams(world: World, db: Engine) -> None:
@@ -251,6 +400,7 @@ def test_the_database_refuses_broken_teams(world: World, db: Engine) -> None:
         ("INSERT INTO project_collaborators (project_id, user_id, role) VALUES (:p, :u, 'viewer')", visitor.id),
         ("INSERT INTO project_collaborators (project_id, user_id, role) VALUES (:p, :u, 'viewer')", ravi.id),
         ("UPDATE developer_profiles SET username = 'RAVI' WHERE user_id = :u", ravi.id),
+        ("DELETE FROM projects WHERE owner_id = :u", asha.id),  # never takes a team with it
     ]
     for statement, user_id in statements:
         values = {"u": user_id} | ({"p": project_id} if ":p" in statement else {})

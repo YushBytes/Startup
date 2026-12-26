@@ -312,7 +312,7 @@ def deactivate_account(ctx: Ctx, core: Services, user: User, body: accounts.Pass
 
 @router.post("/me/delete", status_code=202, tags=["accounts"])
 def delete_account(
-    ctx: Ctx, core: Services, user: User, later: BackgroundTasks, body: accounts.PasswordConfirmation
+    ctx: Ctx, core: Services, user: User, later: BackgroundTasks, body: accounts.DeleteAccountRequest
 ) -> None:
     _spend(ctx, core, "password", str(user.user_id))
     with ctx.transaction() as session:

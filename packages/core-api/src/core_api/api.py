@@ -1,0 +1,409 @@
+"""HTTP routes for accounts and access.
+
+Calls to GitHub happen between transactions, never inside one: they can be slow, and a
+rollback cannot undo them.
+"""
+
+import hmac
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+import httpx2
+from common_utils.web import ProblemError
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, Response
+from platform_ops.api import Administrator, Ctx, User
+from platform_ops.notifications import EmailSender
+from pydantic import SecretStr
+
+from core_api import accounts, breaches, limits, mail, mfa, security
+from core_api.platform_adapter import bearer
+from core_api.settings import CoreSettings
+
+
+@dataclass(frozen=True)
+class Core:
+    settings: CoreSettings
+    mail: EmailSender
+    http: httpx2.Client
+
+
+def _core(request: Request) -> Core:
+    core: Core = request.app.state.core
+    return core
+
+
+Services = Annotated[Core, Depends(_core)]
+
+
+def _check_key(sent: str, expected: SecretStr) -> None:
+    if not hmac.compare_digest(sent.encode(), expected.get_secret_value().encode()):
+        raise ProblemError(401, "invalid_service_key", "The service key is not valid.")
+
+
+def _artifacts_service(core: Services, x_service_key: Annotated[str, Header()] = "") -> None:
+    _check_key(x_service_key, core.settings.artifacts_service_key)
+
+
+def _source(request: Request) -> str:
+    return limits.network(request.client.host if request.client else None)
+
+
+def _limited(rule: limits.Rule) -> Any:
+    """Allow so many requests per network address. Behind a proxy, see FORWARDED_ALLOW_IPS in docs/deployment.md."""
+
+    def spend(ctx: Ctx, core: Services, request: Request) -> None:
+        _spend(ctx, core, rule, _source(request))
+
+    return Depends(spend)
+
+
+def _spend(ctx: Ctx, core: Core, rule: limits.Rule, subject: str) -> int:
+    with ctx.transaction() as session:
+        return limits.spend(session, core.settings.analytics_pseudonym_key, rule, subject)
+
+
+def _clear(ctx: Ctx, core: Core, rule: limits.Rule, subject: str) -> None:
+    with ctx.transaction() as session:
+        limits.clear(session, core.settings.analytics_pseudonym_key, rule, subject)
+
+
+@contextmanager
+def _code_attempt(ctx: Ctx, core: Core, user_id: UUID, code: SecretStr | None) -> Iterator[None]:
+    """Limit guesses of the 6-digit code. Recovery codes are too long to guess, so they work even when it is reached."""
+    if code is None or not mfa.is_one_time(code.get_secret_value()):
+        yield
+        return
+    hits = _spend(ctx, core, "code", str(user_id))
+    try:
+        yield
+    except ProblemError as error:
+        if error.code == "wrong_code" and hits == limits.RULES["code"][0]:
+            with ctx.transaction() as session:
+                address = accounts.get_user(session, user_id).email or ""
+            mail.send(core.mail, core.settings, address, "code_guessing")
+        raise
+    _clear(ctx, core, "code", str(user_id))
+
+
+def _no_store(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+NoStore = Depends(_no_store)
+
+router = APIRouter(prefix="/api/v1")
+
+# --- accounts ---------------------------------------------------------------------------------------------------------
+
+
+@router.post("/auth/register", status_code=202, tags=["accounts"], dependencies=[_limited("register")])
+def register(ctx: Ctx, core: Services, later: BackgroundTasks, body: accounts.RegisterRequest) -> None:
+    """The answer is the same when the address already has an account. The email says which it was."""
+    breaches.refuse_known(core.settings, core.http, body.password)
+    _spend(ctx, core, "address", body.email)
+    with ctx.transaction() as session:
+        token = accounts.register(session, body)
+    purpose: mail.Purpose = "verify_email" if token else "account_exists"
+    later.add_task(mail.send, core.mail, core.settings, body.email, purpose, token)
+
+
+def _sign_in(
+    ctx: Ctx, core: Core, request: Request, body: accounts.LoginRequest, *, reactivate: bool = False
+) -> accounts.SessionToken | accounts.MfaChallenge:
+    with ctx.transaction() as session:
+        device = accounts.known_device(session, body)
+    # Counted whether or not the account exists, so the limits reveal nothing.
+    rule: limits.Rule = "device" if device else "account_network"
+    subject = device or f"{body.email} {_source(request)}"
+    _spend(ctx, core, rule, subject)
+    if not device:
+        _spend(ctx, core, "account", body.email)
+    with ctx.transaction() as session:
+        found = accounts.login(session, body, known=device is not None, reactivate=reactivate)
+    if found is None:
+        raise ProblemError(401, "login_failed", "The email or password is wrong, or the email is not confirmed.")
+    _clear(ctx, core, rule, subject)
+    return found
+
+
+@router.post("/auth/login", tags=["accounts"], dependencies=[_limited("sign_in"), NoStore])
+def login(
+    ctx: Ctx, core: Services, request: Request, body: accounts.LoginRequest
+) -> accounts.SessionToken | accounts.MfaChallenge:
+    """An account with a second factor gets a challenge for `/auth/mfa` in place of a session."""
+    return _sign_in(ctx, core, request, body)
+
+
+@router.post("/auth/reactivate", tags=["accounts"], dependencies=[_limited("sign_in"), NoStore])
+def reactivate_account(
+    ctx: Ctx, core: Services, request: Request, body: accounts.LoginRequest
+) -> accounts.SessionToken | accounts.MfaChallenge:
+    """Sign in, and open the account again if its owner had deactivated it."""
+    return _sign_in(ctx, core, request, body, reactivate=True)
+
+
+@router.post("/auth/mfa", tags=["accounts"], dependencies=[_limited("link"), NoStore])
+def finish_sign_in(ctx: Ctx, core: Services, later: BackgroundTasks, body: accounts.MfaLogin) -> accounts.SessionToken:
+    """Finish signing in with a code from the authenticator app, or a recovery code."""
+    with ctx.transaction() as session:
+        user_id = accounts.challenged(session, body)
+    with _code_attempt(ctx, core, user_id, body.code), ctx.transaction() as session:
+        token, recovered = accounts.finish_login(session, core.settings, body)
+    if recovered:
+        later.add_task(mail.send, core.mail, core.settings, recovered, "recovery_code_used")
+    return token
+
+
+@router.post("/auth/logout", status_code=204, tags=["accounts"])
+def logout(ctx: Ctx, _: User, request: Request) -> None:
+    with ctx.transaction() as session:
+        security.revoke_token(session, bearer(request))
+
+
+@router.post("/auth/logout-everywhere", status_code=204, tags=["accounts"])
+def logout_everywhere(ctx: Ctx, user: User) -> None:
+    with ctx.transaction() as session:
+        security.revoke(session, user.user_id, "session", "mfa_challenge")
+
+
+def _mail_link(ctx: Ctx, core: Core, email: str, purpose: Literal["verify_email", "reset_password"]) -> None:
+    """Runs after the response, so that its timing does not reveal whether the account exists."""
+    with ctx.transaction() as session:
+        link = accounts.new_link(session, email, purpose)
+    if link:
+        mail.send(core.mail, core.settings, link[0], purpose, link[1])
+
+
+@router.post("/auth/verify-email/resend", status_code=202, tags=["accounts"], dependencies=[_limited("email")])
+def resend_verification(ctx: Ctx, core: Services, later: BackgroundTasks, body: accounts.EmailRequest) -> None:
+    _spend(ctx, core, "address", body.email)
+    later.add_task(_mail_link, ctx, core, body.email, "verify_email")
+
+
+@router.post("/auth/verify-email", tags=["accounts"], dependencies=[_limited("link"), NoStore])
+def verify_email(ctx: Ctx, body: accounts.VerifyRequest) -> accounts.SessionToken:
+    """Confirm the address with the link and the password, and sign in."""
+    with ctx.transaction() as session:
+        return accounts.verify_email(session, body)
+
+
+@router.post("/auth/forgot-password", status_code=202, tags=["accounts"], dependencies=[_limited("email")])
+def forgot_password(ctx: Ctx, core: Services, later: BackgroundTasks, body: accounts.EmailRequest) -> None:
+    # Counted apart from other emails, so that a stranger cannot use up the owner's way back in.
+    _spend(ctx, core, "address", f"reset {body.email}")
+    later.add_task(_mail_link, ctx, core, body.email, "reset_password")
+
+
+@router.post("/auth/reset-password", tags=["accounts"], dependencies=[_limited("link"), NoStore])
+def reset_password(
+    ctx: Ctx, core: Services, later: BackgroundTasks, body: accounts.ResetRequest
+) -> accounts.PasswordReset:
+    """Signs out every device. Signing in still needs the second factor, if the account has one."""
+    breaches.refuse_known(core.settings, core.http, body.new_password)
+    with ctx.transaction() as session:
+        done, address = accounts.reset_password(session, body)
+    later.add_task(mail.send, core.mail, core.settings, address, "password_changed")
+    return done
+
+
+@router.get("/me", tags=["accounts"])
+def me(ctx: Ctx, user: User) -> accounts.Me:
+    with ctx.transaction() as session:
+        return accounts.me(session, user)
+
+
+@router.post("/me/password", tags=["accounts"], dependencies=[NoStore])
+def change_password(
+    ctx: Ctx,
+    core: Services,
+    user: User,
+    request: Request,
+    later: BackgroundTasks,
+    body: accounts.ChangePasswordRequest,
+) -> accounts.SessionToken:
+    """Signs out every device and returns a new session for this one."""
+    _spend(ctx, core, "password", str(user.user_id))
+    breaches.refuse_known(core.settings, core.http, body.new_password)
+    with ctx.transaction() as session:
+        mfa_at = accounts.mfa_time(session, bearer(request))
+        token, address = accounts.change_password(session, user.user_id, body, mfa_at)
+    later.add_task(mail.send, core.mail, core.settings, address, "password_changed")
+    return token
+
+
+@router.post("/me/email", status_code=202, tags=["accounts"])
+def change_email(
+    ctx: Ctx, core: Services, user: User, later: BackgroundTasks, body: accounts.ChangeEmailRequest
+) -> None:
+    """Sends a link to the new address. The old one stays in use until the link is confirmed."""
+    _spend(ctx, core, "password", str(user.user_id))
+    _spend(ctx, core, "address", body.new_email)
+    with ctx.transaction() as session:
+        token = accounts.request_email_change(session, user.user_id, body)
+    purpose: mail.Purpose = "change_email" if token else "account_exists"
+    later.add_task(mail.send, core.mail, core.settings, body.new_email, purpose, token)
+
+
+@router.post("/me/email/confirm", tags=["accounts"], dependencies=[NoStore])
+def confirm_email_change(
+    ctx: Ctx, core: Services, user: User, request: Request, later: BackgroundTasks, body: accounts.TokenRequest
+) -> accounts.SessionToken:
+    """Signs out every device and returns a new session for this one."""
+    with ctx.transaction() as session:
+        mfa_at = accounts.mfa_time(session, bearer(request))
+        token, old = accounts.confirm_email_change(session, user.user_id, body, mfa_at)
+    later.add_task(mail.send, core.mail, core.settings, old, "email_changed")
+    return token
+
+
+@router.post("/me/mfa/start", tags=["accounts"], dependencies=[NoStore])
+def start_mfa(ctx: Ctx, core: Services, user: User, body: accounts.MfaStartRequest) -> accounts.MfaStart:
+    """Set up an authenticator app, or replace the current one. Nothing changes until it is confirmed."""
+    _spend(ctx, core, "password", str(user.user_id))
+    with _code_attempt(ctx, core, user.user_id, body.code), ctx.transaction() as session:
+        return accounts.start_mfa(session, core.settings, user.user_id, body)
+
+
+@router.post("/me/mfa/confirm", tags=["accounts"], dependencies=[NoStore])
+def confirm_mfa(
+    ctx: Ctx, core: Services, user: User, later: BackgroundTasks, body: accounts.MfaConfirm
+) -> accounts.MfaEnabled:
+    """Turn it on with a code from the new app. Signs out every device and returns a new session for this one."""
+    _spend(ctx, core, "password", str(user.user_id))
+    with ctx.transaction() as session:
+        done, address = accounts.confirm_mfa(session, core.settings, user.user_id, body)
+    later.add_task(mail.send, core.mail, core.settings, address, "mfa_changed")
+    return done
+
+
+@router.post("/me/mfa/recovery-codes", tags=["accounts"], dependencies=[NoStore])
+def replace_recovery_codes(
+    ctx: Ctx, core: Services, user: User, later: BackgroundTasks, body: accounts.MfaChange
+) -> accounts.RecoveryCodes:
+    """Make new recovery codes. The old ones stop working."""
+    _spend(ctx, core, "password", str(user.user_id))
+    with _code_attempt(ctx, core, user.user_id, body.code), ctx.transaction() as session:
+        codes, address = accounts.replace_recovery_codes(session, core.settings, user.user_id, body)
+    later.add_task(mail.send, core.mail, core.settings, address, "mfa_changed")
+    return codes
+
+
+@router.post("/me/mfa/disable", tags=["accounts"], dependencies=[NoStore])
+def disable_mfa(
+    ctx: Ctx, core: Services, user: User, later: BackgroundTasks, body: accounts.MfaChange
+) -> accounts.SessionToken:
+    """Not for staff. Signs out every device and returns a new session for this one."""
+    _spend(ctx, core, "password", str(user.user_id))
+    with _code_attempt(ctx, core, user.user_id, body.code), ctx.transaction() as session:
+        token, address = accounts.disable_mfa(session, core.settings, user.user_id, body)
+    later.add_task(mail.send, core.mail, core.settings, address, "mfa_changed")
+    return token
+
+
+@router.post("/me/deactivate", status_code=204, tags=["accounts"])
+def deactivate_account(ctx: Ctx, core: Services, user: User, body: accounts.PasswordConfirmation) -> None:
+    _spend(ctx, core, "password", str(user.user_id))
+    with ctx.transaction() as session:
+        accounts.deactivate(session, user.user_id, body)
+
+
+@router.post("/me/delete", status_code=202, tags=["accounts"])
+def delete_account(
+    ctx: Ctx, core: Services, user: User, later: BackgroundTasks, body: accounts.PasswordConfirmation
+) -> None:
+    _spend(ctx, core, "password", str(user.user_id))
+    with ctx.transaction() as session:
+        accounts.request_erasure(session, user.user_id, body)
+        github = accounts.github_stored_token(session, core.settings, user.user_id)
+    if github:
+        later.add_task(accounts.github_revoke, core.settings, github, core.http)
+
+
+@router.put("/me/developer-profile", tags=["accounts"])
+def save_developer_profile(ctx: Ctx, user: User, body: accounts.ProfileRequest) -> accounts.DeveloperView:
+    with ctx.transaction() as session:
+        return accounts.save_profile(session, user.user_id, body)
+
+
+@router.post("/me/github/start", tags=["accounts"])
+def start_github_link(ctx: Ctx, core: Services, user: User) -> accounts.GithubStart:
+    with ctx.transaction() as session:
+        return accounts.github_start(session, core.settings, user.user_id)
+
+
+@router.post("/me/github/finish", status_code=204, tags=["accounts"])
+def finish_github_link(ctx: Ctx, core: Services, user: User, body: accounts.GithubCallback) -> None:
+    with ctx.transaction() as session:
+        verifier = accounts.github_check_state(session, user.user_id, body.state.get_secret_value())
+    found = accounts.github_fetch(core.settings, body.code.get_secret_value(), verifier, core.http)
+    with ctx.transaction() as session:
+        accounts.github_save(session, core.settings, user.user_id, found)
+
+
+@router.delete("/me/github", status_code=204, tags=["accounts"])
+def unlink_github(ctx: Ctx, core: Services, user: User, later: BackgroundTasks) -> None:
+    with ctx.transaction() as session:
+        token = accounts.github_stored_token(session, core.settings, user.user_id)
+        accounts.github_unlink(session, user.user_id)
+    if token:
+        later.add_task(accounts.github_revoke, core.settings, token, core.http)
+
+
+@router.get("/developers/{username}", tags=["catalogue"])
+def get_developer(ctx: Ctx, username: str) -> accounts.DeveloperView:
+    with ctx.transaction() as session:
+        return accounts.developer(session, username)
+
+
+# --- administration ---------------------------------------------------------------------------------------------------
+
+
+@router.put("/admin/users/{user_id}/role", status_code=204, tags=["admin"])
+def set_user_role(ctx: Ctx, admin: Administrator, user_id: UUID, body: accounts.RoleRequest) -> None:
+    with ctx.transaction() as session:
+        accounts.set_role(session, admin.user_id, user_id, body)
+
+
+@router.post("/admin/users/{user_id}/mfa/reset", status_code=204, tags=["admin"])
+def reset_mfa(
+    ctx: Ctx,
+    core: Services,
+    admin: Administrator,
+    later: BackgroundTasks,
+    user_id: UUID,
+    body: accounts.MfaResetRequest,
+) -> None:
+    """For someone who lost their authenticator and recovery codes. Check who they are first. Removes a staff role."""
+    with ctx.transaction() as session:
+        address = accounts.reset_mfa(session, admin.user_id, user_id, body)
+    later.add_task(mail.send, core.mail, core.settings, address, "mfa_changed")
+
+
+@router.put("/admin/users/{user_id}/status", status_code=204, tags=["admin"])
+def set_user_status(ctx: Ctx, admin: Administrator, user_id: UUID, body: accounts.StatusRequest) -> None:
+    with ctx.transaction() as session:
+        accounts.set_status(session, admin.user_id, user_id, body.status, body.reason_code)
+
+
+@router.post("/admin/developers/{user_id}/verification", tags=["admin"])
+def verify_developer(
+    ctx: Ctx, admin: Administrator, user_id: UUID, body: accounts.VerificationRequest
+) -> accounts.DeveloperView:
+    with ctx.transaction() as session:
+        return accounts.verify_developer(session, admin.user_id, user_id, body)
+
+
+# --- for the other modules --------------------------------------------------------------------------------------------
+
+
+@router.get(
+    "/internal/users/{user_id}/github-token",
+    tags=["internal"],
+    dependencies=[Depends(_artifacts_service), NoStore],
+)
+def get_github_token(ctx: Ctx, core: Services, user_id: UUID) -> accounts.GithubToken:
+    with ctx.transaction() as session:
+        return accounts.github_token(session, core.settings, user_id)

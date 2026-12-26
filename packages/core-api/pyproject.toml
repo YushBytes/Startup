@@ -1,7 +1,7 @@
 [project]
 name = "core-api"
 version = "0.1.0"
-description = "Accounts, developers, projects, publishing, releases, offers, orders and entitlements"
+description = "Accounts, sign-in, roles and developer profiles"
 requires-python = ">=3.13"
 dependencies = [
     "common-utils",
@@ -10,7 +10,11 @@ dependencies = [
     "httpx2>=2.18",
     "platform-ops",
     "pydantic[email]>=2.10",
+    "pyotp>=2.12",
 ]
+
+[project.scripts]
+core-api = "core_api.cli:main"
 
 [build-system]
 requires = ["hatchling"]

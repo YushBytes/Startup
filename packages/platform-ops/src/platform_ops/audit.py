@@ -18,6 +18,10 @@ class Action(StrEnum):
     # Recorded by Person 1's services
     ACCOUNT_STATUS_CHANGED = "account.status_changed"
     ACCOUNT_ROLES_CHANGED = "account.roles_changed"
+    ACCOUNT_PASSWORD_CHANGED = "account.password_changed"  # noqa: S105
+    ACCOUNT_EMAIL_CHANGED = "account.email_changed"
+    ACCOUNT_MFA_CHANGED = "account.mfa_changed"
+    ACCOUNT_GITHUB_CHANGED = "account.github_changed"
     PROJECT_DECIDED = "project.decided"
     PAYOUT_CHANGED = "payout.changed"
     ACCESS_REVOKED = "access.revoked"

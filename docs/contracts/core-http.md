@@ -1,42 +1,60 @@
 # Core HTTP contract
 
-Status: **proposed by Person 1, awaiting review by Persons 2, 3 and 4.** Nothing here is implemented yet.
-Person 4's routes are in [http.md](http.md) and run in the same process.
+Status: **proposed by Person 1, awaiting review by Persons 2, 3 and 4.** The full schemas are on `/docs` of a running API. A
+test fails if this table and the code disagree. Person 4's routes are in [http.md](http.md) and run in the same process.
 
 ## Conventions
 
-- People send `Authorization: Bearer <access_token>`. A session lasts 7 days.
-- Modules send `X-Service-Key`. The AI service and the artifact service have different keys, and each opens only its own routes.
+- People send `Authorization: Bearer <access_token>`. A session lasts 7 days, or 12 hours for staff. See
+  [accounts and access](../p1/security.md) for roles, limits and examples.
+- Signing in to an account with two-factor sign-in returns a `challenge` for `/auth/mfa`. Keep the `device_token` and send it
+  with the next sign-in.
+- Modules send `X-Service-Key`. The artifact service has its own key, which opens only its own routes.
 - Errors are `application/problem+json` with a stable `code`.
-- Money is an integer in minor units, with a currency.
-- `POST /orders` needs an `Idempotency-Key` header. Repeating a request with the same key returns the same order.
 - Keep `/api/v1/internal/` off the internet.
-
-## Person 2: AI
-
-1. Read `GET /internal/projects/{project_id}`: current fields, releases, and the developer's answers.
-2. Send `POST /internal/projects/{project_id}/analysis` with a `run_id`, the model and prompt versions in `source`, one
-   proposal per field with `confidence` and `evidence`, and any questions. Repeating a `run_id` changes nothing.
-3. Publish your `analysis.completed` event.
-
-Values are checked against the same rules as a developer's own input, so an unknown category is refused with
-`invalid_value`. A new run replaces proposals that nobody has decided yet. The developer accepts, corrects or rejects each
-one, and cannot submit while any is open or a `required` question is unanswered.
 
 ## Person 3: artifacts
 
-1. Before an upload or a download, call `POST /internal/access-check` with your service key **and the person's own bearer
-   token**. Go ahead only when `allowed` is true. For a download, serve exactly the returned `artifact_id` and compare
-   `sha256`. Ask every time: a refund or a failed scan ends access at once.
-2. After each step, send `PUT /internal/releases/{release_id}/technical-result` with **everything known so far**, because it
-   replaces the previous report. `evidence` is shown to customers, so keep it to summaries.
-3. The file of a submitted or published release cannot change (`artifact_fixed`). Reporting a new scan of the same file is
-   allowed, and a scan that no longer passes blocks downloads.
-4. `GET /internal/users/{user_id}/github-token` returns a linked developer's token. It reads **public** repositories only:
-   GitHub's scope for private ones also grants write access, so private import needs a GitHub App. We decide that together.
+`GET /internal/users/{user_id}/github-token` returns an active developer's linked token. `github_relink_needed` means the person has
+to link GitHub again. It reads **public** repositories only: GitHub's scope for private ones also grants write access, so private
+import needs a GitHub App. We decide that together.
 
-## Developers of hosted apps
+## Not here yet
 
-A customer arrives at `hosted_url` with `?launch_code=`. The app's server sends it to `POST /hosted/redeem` with its
-`project_id`, within 2 minutes and once. The answer has a stable `entitlement_id` to use as the customer's ID, and
-`valid_until`. Ask the customer to launch again when that date has passed.
+The [Phase 1 proposals](https://github.com/YushBytes/Startup/blob/efa2f6acf3d8b1ec69e3dcb85c6bea3764fc92a0/docs/contracts/core-http.md)
+for AI suggestions, technical results and access checks still stand. Their routes come with later phases.
+
+## Routes
+
+| Method | Path | Access | Request | Response |
+| --- | --- | --- | --- | --- |
+| POST | `/api/v1/auth/register` | Anyone | `RegisterRequest` | - |
+| POST | `/api/v1/auth/login` | Anyone | `LoginRequest` | `SessionToken` or `MfaChallenge` |
+| POST | `/api/v1/auth/reactivate` | Anyone | `LoginRequest` | `SessionToken` or `MfaChallenge` |
+| POST | `/api/v1/auth/mfa` | Anyone | `MfaLogin` | `SessionToken` |
+| POST | `/api/v1/auth/logout` | Signed in | - | - |
+| POST | `/api/v1/auth/logout-everywhere` | Signed in | - | - |
+| POST | `/api/v1/auth/verify-email/resend` | Anyone | `EmailRequest` | - |
+| POST | `/api/v1/auth/verify-email` | Anyone | `VerifyRequest` | `SessionToken` |
+| POST | `/api/v1/auth/forgot-password` | Anyone | `EmailRequest` | - |
+| POST | `/api/v1/auth/reset-password` | Anyone | `ResetRequest` | `PasswordReset` |
+| GET | `/api/v1/me` | Signed in | - | `Me` |
+| POST | `/api/v1/me/password` | Signed in | `ChangePasswordRequest` | `SessionToken` |
+| POST | `/api/v1/me/email` | Signed in | `ChangeEmailRequest` | - |
+| POST | `/api/v1/me/email/confirm` | Signed in | `TokenRequest` | `SessionToken` |
+| POST | `/api/v1/me/mfa/start` | Signed in | `MfaStartRequest` | `MfaStart` |
+| POST | `/api/v1/me/mfa/confirm` | Signed in | `MfaConfirm` | `MfaEnabled` |
+| POST | `/api/v1/me/mfa/recovery-codes` | Signed in | `MfaChange` | `RecoveryCodes` |
+| POST | `/api/v1/me/mfa/disable` | Signed in | `MfaChange` | `SessionToken` |
+| POST | `/api/v1/me/deactivate` | Signed in | `PasswordConfirmation` | - |
+| POST | `/api/v1/me/delete` | Signed in | `PasswordConfirmation` | - |
+| PUT | `/api/v1/me/developer-profile` | Signed in | `ProfileRequest` | `DeveloperView` |
+| POST | `/api/v1/me/github/start` | Signed in | - | `GithubStart` |
+| POST | `/api/v1/me/github/finish` | Signed in | `GithubCallback` | - |
+| DELETE | `/api/v1/me/github` | Signed in | - | - |
+| GET | `/api/v1/developers/{username}` | Anyone | - | `DeveloperView` |
+| PUT | `/api/v1/admin/users/{user_id}/role` | Administrator | `RoleRequest` | - |
+| POST | `/api/v1/admin/users/{user_id}/mfa/reset` | Administrator | `MfaResetRequest` | - |
+| PUT | `/api/v1/admin/users/{user_id}/status` | Administrator | `StatusRequest` | - |
+| POST | `/api/v1/admin/developers/{user_id}/verification` | Administrator | `VerificationRequest` | `DeveloperView` |
+| GET | `/api/v1/internal/users/{user_id}/github-token` | Artifact service | - | `GithubToken` |

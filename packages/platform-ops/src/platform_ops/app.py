@@ -40,6 +40,8 @@ def build_consumers(settings: PlatformSettings, core: CorePlatform) -> dict[str,
         consumers.append(
             notifications.email_sender(core, sender, sent_from=settings.email_from, base_url=settings.public_base_url)
         )
+    # The core platform may bring consumers of its own, for example to carry out moderation decisions.
+    consumers += getattr(core, "consumers", list)()
     return {c.name: c for c in consumers}
 
 

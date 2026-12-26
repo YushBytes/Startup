@@ -12,6 +12,7 @@ from platform_ops.analytics import Pseudonymizer
 from platform_ops.api import Context, mount
 from sqlalchemy import Engine, create_engine, make_url, text
 
+from tests.core import World
 from tests.fakes import FakeCore
 
 ADMIN_URL = os.environ.get(
@@ -66,3 +67,11 @@ def client(db: Engine, core: FakeCore) -> Iterator[TestClient]:
     mount(app, Context(db, core, Pseudonymizer(b"test")))
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def world(db: Engine) -> Iterator[World]:
+    """The real core API. Use `client` and `core` instead to test Person 4's module alone."""
+    made = World(db)
+    with made.client:
+        yield made

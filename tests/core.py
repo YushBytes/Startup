@@ -1,0 +1,131 @@
+"""The real core API with an in-memory mailbox."""
+
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.message import EmailMessage
+from typing import Any
+from uuid import UUID
+
+import httpx2
+from core_api.api import Core
+from core_api.app import build
+from core_api.mfa import _cipher
+from core_api.models import MfaFactor, User
+from core_api.platform_adapter import CoreAdapter
+from core_api.security import hash_password
+from core_api.settings import CoreSettings
+from cryptography.fernet import Fernet
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from platform_ops.app import build_consumers
+from platform_ops.worker import drain, register
+from pyotp import TOTP, random_base32
+from sqlalchemy import Engine, select, update
+from sqlalchemy.orm import Session
+
+PASSWORD = "correct horse battery"
+_HASH = hash_password(PASSWORD)  # hashing is slow on purpose, so tests reuse one
+SECRET = random_base32()  # every test authenticator
+
+
+@dataclass
+class Mailbox:
+    messages: list[EmailMessage] = field(default_factory=list)
+
+    def send(self, message: EmailMessage) -> None:
+        self.messages.append(message)
+
+    def token(self) -> str:
+        found = re.search(r"#token=(\S+)", self.messages[-1].get_content())
+        assert found
+        return found[1]
+
+
+class Person:
+    def __init__(self, world: "World", user_id: UUID, email: str, token: str) -> None:
+        self.world, self.id, self.email = world, user_id, email
+        self.headers = {"Authorization": f"Bearer {token}"}
+
+    def call(self, method: str, path: str, body: Any = None, expect: int = 200, **headers: str) -> Any:
+        sent = self.headers | {k.replace("_", "-"): v for k, v in headers.items()}
+        reply = self.world.client.request(method, f"/api/v1{path}", json=body, headers=sent)
+        assert reply.status_code == expect, (method, path, reply.status_code, reply.text)
+        return reply.json() if reply.content else None
+
+    def get(self, path: str, expect: int = 200) -> Any:
+        return self.call("GET", path, expect=expect)
+
+    def post(self, path: str, body: Any = None, expect: int = 200, **headers: str) -> Any:
+        return self.call("POST", path, body, expect, **headers)
+
+
+class World:
+    def __init__(self, engine: Engine, http: httpx2.MockTransport | None = None, **settings: Any) -> None:
+        self.engine, self.mail = engine, Mailbox()
+        values = {
+            "github_client_id": "client",
+            "github_client_secret": "secret",
+            "token_encryption_key": Fernet.generate_key().decode(),
+            "breached_password_check": False,  # tests do not call the internet
+        }
+        self.settings = CoreSettings.model_validate(values | settings | {"database_url": "unused"})
+        core = Core(self.settings, self.mail, httpx2.Client(transport=http))
+        self.app: FastAPI = build(self.settings, engine, core)
+        self.client = TestClient(self.app)
+        self.adapter = CoreAdapter(engine, self.settings.erasure_modules)
+        self._consumers = list(build_consumers(self.settings, self.adapter).values())
+        register(engine, self._consumers)
+
+    def work(self) -> None:
+        """Run the background worker until every event is handled, and insist that none failed."""
+        drain(self.engine, self._consumers)
+        with self.engine.connect() as conn:
+            failed = conn.exec_driver_sql("SELECT consumer, failure_reason FROM event_deliveries WHERE status<>'done'")
+            assert failed.all() == []
+
+    def person(self, name: str, role: str | None = None, *, developer: bool = False) -> Person:
+        """An account with a confirmed email. Its password is PASSWORD. Staff also have an authenticator."""
+        email = f"{name}@example.com"
+        with Session(self.engine) as session, session.begin():
+            user = User(email=email, password_hash=_HASH, staff_role=role, email_verified_at=datetime.now(UTC))
+            session.add(user)
+            session.flush()
+            user_id = user.user_id
+            if role:
+                encrypted = _cipher(self.settings).encrypt(SECRET.encode()).decode()
+                session.add(MfaFactor(user_id=user_id, encrypted_secret=encrypted, last_timecode=0))
+        person = self.sign_in(user_id, email)
+        if developer:
+            person.call("PUT", "/me/developer-profile", {"username": name, "display_name": name.title()})
+        return person
+
+    def sign_in(self, user_id: UUID, email: str) -> Person:
+        reply = self.client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+        assert reply.status_code == 200, reply.text
+        found = reply.json()
+        if "challenge" in found:
+            body = {"challenge": found["challenge"], "code": self.code(user_id)}
+            reply = self.client.post("/api/v1/auth/mfa", json=body)
+            assert reply.status_code == 200, reply.text
+            found = reply.json()
+        return Person(self, user_id, email, found["access_token"])
+
+    def code(self, user_id: UUID, secret: str = SECRET) -> str:
+        """A code that works. A second one would have to wait 30 seconds, so this forgets the last one."""
+        with Session(self.engine) as session, session.begin():
+            session.execute(update(MfaFactor).where(MfaFactor.user_id == user_id).values(last_timecode=0))
+        return TOTP(secret).now()
+
+    def events(self, *types: str) -> list[str]:
+        with self.engine.connect() as conn:
+            rows = conn.exec_driver_sql("SELECT event_type FROM outbox_events ORDER BY seq").scalars()
+            return [t for t in rows if t in types]
+
+    def change_user(self, person: Person, **values: Any) -> None:
+        with Session(self.engine) as session, session.begin():
+            session.execute(update(User).where(User.user_id == person.id).values(**values))
+
+    def user(self, person: Person) -> User:
+        with Session(self.engine) as session:
+            return session.scalars(select(User).where(User.user_id == person.id)).one()

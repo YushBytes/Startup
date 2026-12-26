@@ -29,7 +29,7 @@ by a person is still needed before launch.** Sign-in and accounts are in [accoun
 | --- | --- | --- |
 | No real provider, so its signatures, retries and dashboard refunds are untested | High for paid sales | Person 1, after the founders' choice |
 | A buyer can download and then ask for a refund. The administrator sees the downloads; nothing prevents it | Medium | Founders: refund rules |
-| Someone with write access to the database can disable the triggers and change records | Medium | Person 4: separate database roles for the application and for migrations |
+| The database owner can disable the triggers and change records. With the [second role](../deployment.md#two-database-roles), the API and worker cannot | Medium | Person 4: set up the role in staging and production |
 | `/api/v1/internal/` and `/metrics` depend on the proxy to stay private, and the service keys are the second barrier for `/internal` | Medium | Person 4 |
 | The API does not limit the size of requests, except for payment messages. The proxy must | Medium | Person 4 |
 | Webhooks have no limit per address, only a size limit and a signature | Low | Person 4: limit at the proxy |

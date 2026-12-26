@@ -25,7 +25,7 @@ worker. More workers share the load safely.
 ## Settings
 
 Required in staging and production: `APP_ENV`, `DATABASE_URL`, `CORE_ADAPTER`, `PUBLIC_BASE_URL` (https) and
-`ANALYTICS_PSEUDONYM_KEY`, `AI_SERVICE_KEY`, `ARTIFACTS_SERVICE_KEY`, `MFA_ENCRYPTION_KEYS` and `SMTP_HOST`. Email needs `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `EMAIL_FROM`. Optional: `LOG_LEVEL`,
+`ANALYTICS_PSEUDONYM_KEY`, `AI_SERVICE_KEY`, `ARTIFACTS_SERVICE_KEY`, `MFA_ENCRYPTION_KEYS` and `SMTP_HOST`. Email needs `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `EMAIL_FROM`. Optional: `CHECKOUT_MINUTES`, `LOG_LEVEL`,
 `OTLP_ENDPOINT`, `SEARCH_RANKING`, `WORKER_THREADS`, `WORKER_METRICS_PORT`, `CORS_ORIGINS`, `BREACHED_PASSWORD_CHECK`, and GitHub linking with `GITHUB_CLIENT_ID`,
 `GITHUB_CLIENT_SECRET` and `TOKEN_ENCRYPTION_KEY`. Paid orders need a provider and `COMMISSION_BPS`; there is no provider yet ([orders](p1/orders.md)).
 
@@ -43,10 +43,25 @@ Rotate a secret by creating the new one, deploying it, checking it, then revokin
 `ANALYTICS_PSEUDONYM_KEY` as routine: it breaks the link between past and future activity, and erasure could no longer find
 the older activity.
 
+## Two database roles
+
+Let only the migration use the owner of the database. The API and worker need no right to change tables, and without it nobody who
+takes them over can switch off the protection of the ledger and the audit log. As the owner, before the first migration:
+
+```sql
+CREATE ROLE startup_app LOGIN PASSWORD '...';
+ALTER DEFAULT PRIVILEGES GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO startup_app;
+ALTER DEFAULT PRIVILEGES GRANT USAGE, SELECT ON SEQUENCES TO startup_app;
+```
+
+This covers tables that the same owner makes later. For a database that already has tables, also run the two grants on
+`ALL TABLES IN SCHEMA public` and `ALL SEQUENCES IN SCHEMA public`. A backup does not contain the role: create it before you restore.
+`uv run python -m tests.walkthrough IMAGE` runs the whole flow this way.
+
 ## The host must provide
 
 - PostgreSQL 17 with `pgvector` and `pg_trgm`, encrypted storage, and daily backups kept apart from the database.
-- TLS, request size limits and rate limits in front of the API. `POST /api/v1/analytics/events` accepts anonymous callers,
+- TLS, request size limits (1 MB is plenty: files do not go through this API) and rate limits in front of the API. `POST /api/v1/analytics/events` accepts anonymous callers,
   so it needs a limit per address. The API limits `/api/v1/auth/` itself.
 - `/api/v1/internal/` must not be reachable from the internet.
 - **`/metrics` must not be reachable from the internet**, nor the worker's port 9100.

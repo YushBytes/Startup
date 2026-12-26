@@ -16,7 +16,7 @@ from platform_ops.worker import Consumer
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from core_api import accounts, catalogue, enforcement, entitlements, orders, payments
+from core_api import accounts, catalogue, checks, enforcement, entitlements, orders, payments
 from core_api.models import Project, Release, User
 from core_api.settings import get_settings
 
@@ -62,14 +62,15 @@ class CoreAdapter(NoCore):
 
     def tasks(self) -> list[Task]:
         """What Person 4's worker repeats for us."""
+        books = Task("payment-checks", timedelta(minutes=15), checks.run)
         provider = self._provider
         if provider is None:
-            return []
+            return [books]
 
         def reconcile(_: Session) -> None:  # it uses short transactions of its own
             orders.reconcile(self._engine, provider)
 
-        return [Task("payments", timedelta(minutes=5), reconcile)]
+        return [Task("payments", timedelta(minutes=5), reconcile), books]
 
     def authenticate(self, request: Request) -> Principal:
         token = bearer(request)

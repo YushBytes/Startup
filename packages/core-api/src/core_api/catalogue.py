@@ -1,6 +1,6 @@
 """What everyone may see: published projects of active developers. Nothing here reads unreviewed text."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Any, Literal, get_args
 from uuid import UUID
@@ -133,8 +133,9 @@ def page(session: Session, slug: str) -> ProjectPage:
 # --- for the search index ---------------------------------------------------------------------------------------------
 
 
-def _published(session: Session, project: Project, developer: DeveloperProfile) -> PublishedProject:
-    offered = offers.public(session, project.project_id)
+def _published(
+    project: Project, developer: DeveloperProfile, offered: Sequence[offers.PublicOffer]
+) -> PublishedProject:
     names = ("project_id", "title", "summary", "description", "category", "project_type", "published_at")
     return PublishedProject(
         **{name: getattr(project, name) for name in names},
@@ -150,10 +151,12 @@ def _published(session: Session, project: Project, developer: DeveloperProfile) 
 def published_project(session: Session, project_id: UUID) -> PublishedProject | None:
     query = visible().where(Project.visibility == "public", Project.project_id == project_id)
     row = session.execute(query).one_or_none()
-    return _published(session, *row) if row else None
+    return _published(*row, offers.public(session, project_id)) if row else None
 
 
 def published_projects(session: Session) -> Iterable[PublishedProject]:
     query = visible().where(Project.visibility == "public").execution_options(yield_per=500)
-    for project, developer in session.execute(query):
-        yield _published(session, project, developer)
+    for batch in session.execute(query).partitions():
+        offered = offers.public_by_project(session, [project.project_id for project, _ in batch])
+        for project, developer in batch:
+            yield _published(project, developer, offered.get(project.project_id, []))

@@ -223,5 +223,12 @@ def available() -> ColumnElement[bool]:
 
 
 def public(session: Session, project_id: UUID) -> list[PublicOffer]:
-    query = select(Offer).where(Offer.project_id == project_id, available())
-    return [PublicOffer.model_validate(o) for o in session.scalars(query.order_by(Offer.amount_minor, Offer.offer_id))]
+    return public_by_project(session, [project_id]).get(project_id, [])
+
+
+def public_by_project(session: Session, project_ids: Iterable[UUID]) -> dict[UUID, list[PublicOffer]]:
+    query = select(Offer).where(Offer.project_id.in_(project_ids), available())
+    found: dict[UUID, list[PublicOffer]] = {}
+    for offer in session.scalars(query.order_by(Offer.amount_minor, Offer.offer_id)):
+        found.setdefault(offer.project_id, []).append(PublicOffer.model_validate(offer))
+    return found

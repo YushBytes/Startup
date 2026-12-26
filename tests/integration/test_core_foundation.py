@@ -7,7 +7,8 @@ from core_api.mail import ConsoleSender
 from core_api.settings import CoreSettings
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import OperationalError
 
 NO_DATABASE = "postgresql+psycopg://app:hunter2@127.0.0.1:1/startup"
 
@@ -65,3 +66,10 @@ def test_cookies_never_sign_anyone_in(api: TestClient) -> None:
     reply = api.post("/api/v1/me/deactivate", json={}, headers={"Cookie": "access_token=x; session=x"})
     assert reply.status_code == 401
     assert "Set-Cookie" not in api.post("/api/v1/auth/login", json={"email": "a@example.com", "password": "x"}).headers
+
+
+def test_a_stuck_request_gives_up(db: Engine) -> None:
+    engine = make_engine(db.url.render_as_string(hide_password=False), statement_seconds=1)
+    with pytest.raises(OperationalError, match="statement timeout"), engine.connect() as conn:
+        conn.execute(text("SELECT pg_sleep(3)"))
+    engine.dispose()

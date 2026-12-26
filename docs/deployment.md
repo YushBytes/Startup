@@ -27,7 +27,7 @@ worker. More workers share the load safely.
 Required in staging and production: `APP_ENV`, `DATABASE_URL`, `CORE_ADAPTER`, `PUBLIC_BASE_URL` (https) and
 `ANALYTICS_PSEUDONYM_KEY`, `AI_SERVICE_KEY`, `ARTIFACTS_SERVICE_KEY`, `MFA_ENCRYPTION_KEYS` and `SMTP_HOST`. Email needs `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `EMAIL_FROM`. Optional: `LOG_LEVEL`,
 `OTLP_ENDPOINT`, `SEARCH_RANKING`, `WORKER_THREADS`, `WORKER_METRICS_PORT`, `CORS_ORIGINS`, `BREACHED_PASSWORD_CHECK`, and GitHub linking with `GITHUB_CLIENT_ID`,
-`GITHUB_CLIENT_SECRET` and `TOKEN_ENCRYPTION_KEY`.
+`GITHUB_CLIENT_SECRET` and `TOKEN_ENCRYPTION_KEY`. Paid orders need a provider and `COMMISSION_BPS`; there is no provider yet ([orders](p1/orders.md)).
 
 The two service keys must differ and have 32 characters or more. `EMAIL_FROM` must be a real sender. `MFA_ENCRYPTION_KEYS`
 is a JSON list of Fernet keys. Back it up apart from the database: without it, authenticator apps stop working. The API calls

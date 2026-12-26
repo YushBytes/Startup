@@ -4,11 +4,13 @@ from types import UnionType
 from typing import Any, get_args
 
 import pytest
-from core_api.api import router
+from core_api.api import Core, router
+from core_api.app import build
 from core_api.settings import CoreSettings
 from cryptography.fernet import Fernet
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
+from sqlalchemy import create_engine
 
 from tests.unit.test_http_contract import ACCESS, _dependencies, _name
 
@@ -78,3 +80,15 @@ def test_production_starts_with_safe_settings() -> None:
 def test_production_refuses_unsafe_settings(change: dict[str, Any], named: str) -> None:
     with pytest.raises(ValidationError, match=named):
         CoreSettings.model_validate(SAFE | change)
+
+
+def test_openapi_describes_errors_and_signing_in() -> None:
+    settings = CoreSettings.model_validate({"database_url": "x"})
+    schema = build(settings, create_engine("postgresql+psycopg://"), Core(settings, None, None)).openapi()  # type: ignore[arg-type]
+    order = schema["paths"]["/api/v1/orders"]["post"]
+    problem = order["responses"]["4XX"]["content"]["application/problem+json"]["schema"]["$ref"].split("/")[-1]
+    assert "code" in schema["components"]["schemas"][problem]["required"]
+    assert order["security"] == [{"session": []}]
+    assert "security" not in schema["paths"]["/api/v1/catalogue"]["get"]
+    assert schema["paths"]["/api/v1/notifications"]["get"]["security"]
+    assert "HTTPValidationError" not in str(schema)

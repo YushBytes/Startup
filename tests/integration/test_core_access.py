@@ -6,7 +6,10 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, text
+from core_api import checks
+from platform_ops.analytics import QualityResult
+from sqlalchemy import Engine, select, text
+from sqlalchemy.orm import Session
 
 from tests.core import ARTIFACTS, PASSWORD, Person, Shop, World
 
@@ -403,15 +406,30 @@ def test_the_books_balance_after_everything(world: World, shop: Shop, db: Engine
         strict=False,
     ):  # fmt: skip
         world.webhook(world.later(order, kind, amount))
-    with db.connect() as conn:
-        wrong = conn.scalar(
-            text("""
-                SELECT count(*) FROM order_items i JOIN orders o USING (order_id)
-                LEFT JOIN entitlements e ON e.order_item_id = i.order_item_id AND e.status = 'active'
-                LEFT JOIN LATERAL (SELECT sum(gross_minor) AS gross FROM seller_ledger l
-                    WHERE l.order_item_id = i.order_item_id) l ON true
-                WHERE (e.entitlement_id IS NOT NULL) <> (o.status = 'paid')
-                   OR l.gross <> o.total_minor - o.refunded_minor
-            """)
+    assert set(broken(world).values()) == {0}
+
+
+def broken(world: World) -> dict[str, int]:
+    tasks = {task.name: task for task in world.adapter.tasks()}
+    with Session(world.engine) as session, session.begin():
+        tasks["payment-checks"].run(session)
+        found = {r.check: r.violations for r in session.scalars(select(QualityResult))}
+    assert set(found) == set(checks.CHECKS)
+    return found
+
+
+def test_wrong_books_are_noticed(world: World, shop: Shop, db: Engine) -> None:
+    order = world.buy(shop.buyer, shop.offer)
+    world.buy(world.person("other"), shop.offer)
+    world.webhook(world.notice(order))
+    world.payments.refuses_refunds = True
+    approve(shop, ask(shop, order))
+    assert broken(world) == dict.fromkeys(checks.CHECKS, 0) | {"payment_needs_attention": 1, "refund_failed": 1}
+    ids = {"o": order["order_id"], "i": order["items"][0]["order_item_id"]}
+    with db.begin() as conn:
+        conn.execute(text("UPDATE orders SET refunded_minor = 5 WHERE order_id = :o"), ids)
+        conn.execute(
+            text("UPDATE entitlements SET status = 'revoked', revoked_at = now() WHERE order_item_id = :i"), ids
         )
-    assert wrong == 0
+        conn.execute(text("UPDATE orders SET status = 'cancelled' WHERE order_id <> :o"), ids)
+    assert set(broken(world).values()) == {1}

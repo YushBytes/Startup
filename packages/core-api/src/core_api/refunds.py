@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Literal, Self
 from uuid import UUID
 
+from common_utils.logs import describe_exception
 from common_utils.web import ProblemError
 from event_contracts.payloads import OrderDisputed, OrderItem, OrderRefunded
 from platform_ops import audit, outbox
@@ -309,7 +310,7 @@ def send(engine: Engine, provider: PaymentProvider, refund_id: UUID) -> None:
     except ProviderUnavailable:
         log.warning("refund not sent yet", extra={"refund_id": refund_id})
     except ProviderRefused as error:
-        log.error("refund needs attention", extra={"refund_id": refund_id, "refused": str(error)})
+        log.error("refund needs attention", extra={"refund_id": refund_id, "refused": describe_exception(error)})
         with Session(engine) as session, session.begin():
             session.get_one(Order, order.order_id, with_for_update=True)
             refund = session.get_one(Refund, refund_id)
@@ -453,15 +454,20 @@ def _dispute(session: Session, order: Order, notice: PaymentNotice) -> Applied:
 
 
 def view(session: Session, refund: Refund, currency: str) -> RefundView:
-    items = session.scalars(select(RefundItem).where(RefundItem.refund_id == refund.refund_id))
     session.flush()
     session.refresh(refund)
+    return _views(session, [(refund, currency)])[0]
+
+
+def _views(session: Session, refunds: Sequence[tuple[Refund, str]]) -> list[RefundView]:
+    items: dict[UUID, list[ItemAmount]] = {refund.refund_id: [] for refund, _ in refunds}
+    for item in session.scalars(select(RefundItem).where(RefundItem.refund_id.in_(items))):
+        items[item.refund_id].append(ItemAmount.model_validate(item))
     names = set(RefundView.model_fields) - {"items", "currency"}
-    return RefundView(
-        **{name: getattr(refund, name) for name in names},
-        currency=currency,
-        items=[ItemAmount.model_validate(i) for i in items],
-    )
+    return [
+        RefundView(**{name: getattr(r, name) for name in names}, currency=currency, items=items[r.refund_id])
+        for r, currency in refunds
+    ]
 
 
 def of_order(session: Session, user: Principal, order_id: UUID) -> list[RefundView]:
@@ -469,7 +475,7 @@ def of_order(session: Session, user: Principal, order_id: UUID) -> list[RefundVi
     if order is None or order.buyer_id != user.user_id:
         raise ProblemError(404, "not_found", "The order was not found.")
     query = select(Refund).where(Refund.order_id == order_id).order_by(Refund.created_at)
-    return [view(session, refund, order.currency) for refund in session.scalars(query).all()]
+    return _views(session, [(refund, order.currency) for refund in session.scalars(query)])
 
 
 def listed(session: Session, status: RefundStatus, page: int, page_size: int) -> list[AdminRefundView]:
@@ -490,9 +496,10 @@ def listed(session: Session, status: RefundStatus, page: int, page_size: int) ->
         .limit(page_size)
         .offset((page - 1) * page_size)
     ).all()
+    views = _views(session, [(refund, order.currency) for refund, order, _ in rows])
     return [
-        AdminRefundView(**view(session, refund, order.currency).model_dump(), buyer_id=order.buyer_id, downloads=count)
-        for refund, order, count in rows
+        AdminRefundView(**shown.model_dump(), buyer_id=order.buyer_id, downloads=count)
+        for shown, (_, order, count) in zip(views, rows, strict=True)
     ]
 
 

@@ -564,6 +564,7 @@ class Entitlement(Base):
     __table_args__ = (
         _one_of("status", "active", "revoked"),
         CheckConstraint("(status = 'revoked') = (revoked_at IS NOT NULL)", name="revoked_since"),
+        Index("ix_entitlements_user", "user_id", "created_at"),
         Index("uq_entitlements_offer", "user_id", "offer_id", unique=True, postgresql_where=text("status = 'active'")),
     )
 

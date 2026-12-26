@@ -206,8 +206,12 @@ def access(session: Session, user_id: UUID, project_id: UUID) -> ProjectAccess:
 def view(session: Session, project: Project, role: Role) -> ProjectView:
     session.flush()
     session.refresh(project)
+    return _view(project, role, active(session, project.owner_id))
+
+
+def _view(project: Project, role: Role, owner_active: bool) -> ProjectView:
     same = {name: getattr(project, name) for name in ProjectView.model_fields if name not in ("your_role", "read_only")}
-    return ProjectView(**same, your_role=role, read_only=not active(session, project.owner_id))
+    return ProjectView(**same, your_role=role, read_only=not owner_active)
 
 
 def on_team(session: Session, user_id: UUID, project: Project) -> bool:
@@ -239,7 +243,8 @@ def create(session: Session, user: Principal, r: ProjectRequest) -> ProjectView:
 
 def mine(session: Session, user: Principal, page: int, page_size: int) -> list[ProjectView]:
     rows = session.execute(
-        select(Project, Collaborator.role)
+        select(Project, Collaborator.role, User.status == "active")
+        .join(User, User.user_id == Project.owner_id)
         .outerjoin(
             Collaborator, (Collaborator.project_id == Project.project_id) & (Collaborator.user_id == user.user_id)
         )
@@ -248,7 +253,7 @@ def mine(session: Session, user: Principal, page: int, page_size: int) -> list[P
         .limit(page_size)
         .offset((page - 1) * page_size)
     ).all()
-    return [view(session, project, cast(Role, role or "owner")) for project, role in rows]
+    return [_view(project, cast(Role, role or "owner"), owner_active) for project, role, owner_active in rows]
 
 
 def get(session: Session, user: Principal, project_id: UUID) -> ProjectView:

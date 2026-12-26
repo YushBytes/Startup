@@ -137,10 +137,16 @@ class ProblemSolved(Request):
 
 
 def view(session: Session, order: Order) -> OrderView:
-    return OrderView(
-        **{name: getattr(order, name) for name in OrderView.model_fields if name != "items"},
-        items=[OrderItemView.model_validate(line) for line in refunds.lines(session, order.order_id)],
-    )
+    return _views(session, [order])[0]
+
+
+def _views(session: Session, orders: Sequence[Order]) -> list[OrderView]:
+    items: dict[UUID, list[OrderItemView]] = {order.order_id: [] for order in orders}
+    query = select(OrderLine).where(OrderLine.order_id.in_(items)).order_by(OrderLine.order_item_id)
+    for line in session.scalars(query):
+        items[line.order_id].append(OrderItemView.model_validate(line))
+    names = set(OrderView.model_fields) - {"items"}
+    return [OrderView(**{name: getattr(o, name) for name in names}, items=items[o.order_id]) for o in orders]
 
 
 UNAVAILABLE = ProblemError(404, "offer_unavailable", "One of these offers is not available.")
@@ -287,7 +293,7 @@ def mine(session: Session, user: Principal, page: int, page_size: int) -> list[O
         .limit(page_size)
         .offset((page - 1) * page_size)
     ).all()
-    return [view(session, order) for order in rows]
+    return _views(session, rows)
 
 
 def get(session: Session, user: Principal, order_id: UUID) -> OrderView:

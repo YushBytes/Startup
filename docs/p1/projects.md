@@ -37,8 +37,7 @@ Everything else on the profile is the developer's own claim.
 
 ## Projects
 
-A project has a permanent `project_id`, one owner and a title. Descriptions, categories, public pages and publishing come with Phase 4, in
-the same table. The owner is set when the project is created, and no route changes it.
+A project has a permanent `project_id`, one owner, and the text described in [publishing](publishing.md). The owner is set when the project is created, and no route changes it.
 
 ### Who may do what
 
@@ -50,7 +49,7 @@ the same table. The owner is set when the project is created, and no route chang
 | Invite, see and withdraw invitations | Yes | No | No | No (404) |
 | Change a role, remove someone | Yes | No | No | No (404) |
 | Leave | No | Yes | Yes | - |
-| Publish, sell (Phase 4 and later) | Yes | No | No | No |
+| Submit, publish, archive; change the address, visibility and AI help | Yes | No | No | Moderators review what is submitted |
 
 Only the owner manages the team, so no collaborator can give rights to anyone. `projects.load` is the only permission check, and every
 service function uses it. Each request reads the role again, and each change locks the project first, so a removal applies at once.
@@ -79,9 +78,10 @@ service function uses it. Each request reads the role again, and each change loc
 1. **Asking.** If others work on the owner's projects, `POST /me/delete` answers 409 `shared_projects`. The website explains that these
    projects close for good and repeats the request with `close_shared_projects: true`. The owner can also remove the others first. This
    informs the owner. It never stops them from deleting the account.
-2. **At once.** The owner is signed out and nobody can change the projects. Their open invitations stop working.
-3. **When every module has erased its part.** The projects get `closed_at`. Invitations are deleted. The team can still look and leave.
-4. **The title** stays only while someone still works on the project. After that it becomes `Deleted project`.
+2. **At once.** The owner is signed out, their projects leave the catalogue and the search, and nobody can change them. Their open invitations stop working.
+3. **When every module has erased its part.** The projects get `closed_at` and are `archived`, or stay `suspended`. Invitations are deleted. The team can still look and leave.
+4. **The text** stays only while someone still works on the project. After that the title becomes `Deleted project` and all other text, also in
+   submissions and AI suggestions, is deleted. The fact and outcome of each review stay.
 
 What remains is the project ID, its dates, and the ID of an emptied account. No name or email. Nobody becomes the owner automatically:
 a collaborator never agreed to that, and it would hand over a developer's work and later their customers. A legal hold stops step 3.
@@ -113,12 +113,9 @@ founders want it, it needs at least:
 
 | Who | What |
 | --- | --- |
-| Person 2 | `project.created` carries `project_id` and `owner_id`. Both are permanent. Use them as keys, and never usernames or titles. The AI key opens no route yet |
+| Person 2 | `project.created` carries `project_id` and `owner_id`. Both are permanent. Use them as keys, and never usernames or titles |
 | Person 3 | Before every upload or import: `POST /internal/projects/{project_id}/access` with the service key **and** the person's token. Go ahead only when `can_edit` is true. Do not keep the answer |
 | Person 4 | New events `project.invitation_created` and `project.membership_changed`, a notice for the invited person, and two audit actions |
-
-**Reports about projects are not possible yet.** `owner_of` answers only for people. Otherwise a decision to suspend a project would be
-announced without being carried out. Phase 4 adds both together.
 
 ## Known limits
 

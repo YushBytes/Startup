@@ -5,7 +5,8 @@ A marketplace where developers publish software and customers find, assess, buy 
 Four people own four parts of one platform. This repository currently holds two of them:
 
 - **Person 1**: accounts, sign-in and roles ([accounts and access](docs/p1/security.md)), developer
-  profiles, projects and teams ([projects](docs/p1/projects.md)). Publishing and orders come later.
+  profiles, projects and teams ([projects](docs/p1/projects.md)), the catalogue, reviews and publishing
+  ([publishing](docs/p1/publishing.md)). Releases, offers and orders come later.
 - **Person 4**: infrastructure, events, search, analytics, moderation operations, observability and governance
   ([handover](docs/p4/handover.md)).
 
@@ -79,7 +80,7 @@ This section is the execution brief for the Person 1 coding agent. It describes 
 | 1 | API foundation and shared contracts | Published, locally accepted |
 | 2 | Accounts, authentication, MFA and authorization | Published, locally accepted |
 | 3 | Developer profiles, ownership and collaborators | Published, locally accepted ([release list](docs/p1/phase-3-release.md)) |
-| 4 | Catalogue, submissions, review and publishing | Pending |
+| 4 | Catalogue, submissions, review and publishing | Published, locally accepted ([release list](docs/p1/phase-4-release.md)) |
 | 5 | Releases, distribution offers, licensing and artifacts | Pending |
 | 6 | Orders and payment provider integration | Pending |
 | 7 | Entitlements, refunds, cancellation and access | Pending |

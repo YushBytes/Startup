@@ -12,6 +12,8 @@ Status: **proposed**. Persons 2, 3 and 4 have not agreed to the interfaces yet. 
 | API process, Person 1's settings and service boundaries | `packages/core-api` | Person 1 |
 | Glossary, conventions, interface proposals | `docs` | Person 1 |
 
+Accounts came next: see [accounts and access](security.md) and [what the release still needs](phase-2-release.md).
+
 ## Conventions
 
 | Topic | Rule |
@@ -38,8 +40,9 @@ Status: **proposed**. Persons 2, 3 and 4 have not agreed to the interfaces yet. 
 ## Version choices
 
 `uv.lock` holds the exact versions. The shared stack is explained in [ADR 1](../adr/0001-foundation.md) and
-[ADR 2](../adr/0002-events-in-postgresql.md). Person 1 added two direct dependencies:
+[ADR 2](../adr/0002-events-in-postgresql.md). Person 1 added three direct dependencies:
 
 - `cryptography`: encrypts stored GitHub tokens with [Fernet](https://cryptography.io/en/latest/fernet/). Python has no
   authenticated encryption in its standard library.
+- `pyotp`: makes and checks the codes of authenticator apps. Added in Phase 2.
 - `httpx2`: calls GitHub. The workspace already used it for tests.

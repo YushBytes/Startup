@@ -1,9 +1,10 @@
 """Operator commands. Anything that changes data asks who is acting and why, and is written to the audit log."""
 
 import argparse
+import json
 import signal
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from common_utils.db import make_engine
@@ -11,7 +12,7 @@ from prometheus_client import REGISTRY, start_http_server
 from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
-from platform_ops import audit, outbox, relevance, search
+from platform_ops import analytics, audit, datasets, outbox, relevance, search
 from platform_ops.app import build_consumers, start_observability
 from platform_ops.ports import load_core
 from platform_ops.settings import PlatformSettings, get_settings
@@ -53,6 +54,16 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("search-rebuild", help="recreate the search index from the catalogue")
     evaluate = commands.add_parser("search-eval", help="score every ranking against judged queries")
     evaluate.add_argument("dataset", type=Path)
+
+    metrics = commands.add_parser("metrics-compute", help="recalculate daily metrics from raw events")
+    metrics.add_argument("--since", type=date.fromisoformat, required=True)
+    metrics.add_argument("--until", type=date.fromisoformat, default=datetime.now(UTC).date())
+    commands.add_parser("quality", help="run the data quality checks; exits 1 on a violation")
+
+    dataset = changing("dataset-export", "write a consented dataset for ML; --reason is its purpose")
+    dataset.add_argument("folder", type=Path)
+    dataset.add_argument("--since", type=_timestamp, required=True)
+    dataset.add_argument("--until", type=_timestamp, default=datetime.now(UTC))
     return parser
 
 
@@ -64,7 +75,7 @@ def _run_worker(settings: PlatformSettings, engine: Engine, only: list[str] | No
     chosen = [c for name, c in consumers.items() if not only or name in only]
     REGISTRY.register(QueueCollector(engine))
     start_http_server(settings.worker_metrics_port)
-    worker = Worker(engine, chosen, threads=settings.worker_threads)
+    worker = Worker(engine, chosen, analytics.tasks(), threads=settings.worker_threads)
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: worker.stop())
     worker.run()
@@ -107,6 +118,28 @@ def _run(args: argparse.Namespace, settings: PlatformSettings, engine: Engine) -
                 out(f"{count} deliveries queued\n")
             case "search-rebuild":
                 out(f"{search.rebuild(session, load_core(settings.core_adapter))} projects indexed\n")
+            case "metrics-compute":
+                days = [args.since + timedelta(n) for n in range((args.until - args.since).days + 1)]
+                for day in days:
+                    analytics.compute_day(session, day)
+                out(f"{len(days)} days computed\n")
+            case "quality":
+                results = analytics.check_quality(session)
+                for name, violations in results.items():
+                    out(f"{name}\t{violations}\n")
+                session.commit()
+                if any(results.values()):
+                    sys.exit(1)
+            case "dataset-export":
+                manifest = datasets.export(
+                    session,
+                    args.folder,
+                    since=args.since,
+                    until=args.until,
+                    purpose=args.reason,
+                    operator=args.operator,
+                )
+                out(json.dumps(manifest, indent=2) + "\n")
             case "search-eval":
                 judged = relevance.load_judgments(args.dataset)
                 for name in search.RANKINGS:

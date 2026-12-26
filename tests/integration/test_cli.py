@@ -55,6 +55,7 @@ def test_changing_commands_need_an_operator_and_a_known_consumer(db: Engine) -> 
 @pytest.mark.parametrize(
     ("change", "message"),
     [
+        ({"analytics_pseudonym_key": "local-only-pseudonym-key"}, "analytics_pseudonym_key"),
         ({"core_adapter": "platform_ops.ports:NoCore"}, "core_adapter"),
         ({"public_base_url": "http://startup.example"}, "https"),
         ({"smtp_host": "mail", "smtp_starttls": False}, "smtp_starttls"),
@@ -67,6 +68,7 @@ def test_unsafe_production_settings_are_refused(change: dict[str, object], messa
         "database_url": "postgresql+psycopg://app:managed@db/startup",
         "core_adapter": "core_api.adapter:create",
         "public_base_url": "https://startup.example",
+        "analytics_pseudonym_key": "a-managed-secret-value",
     }
     PlatformSettings(_env_file=None, **good)  # type: ignore[arg-type]
     with pytest.raises(ValidationError, match=message):

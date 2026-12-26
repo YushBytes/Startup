@@ -26,6 +26,7 @@ from sqlalchemy import Engine, Row, text
 from sqlalchemy.orm import Session
 
 from platform_ops import outbox
+from platform_ops.periodic import Task, run_if_due
 
 log = logging.getLogger(__name__)
 
@@ -193,9 +194,15 @@ def drain(engine: Engine, consumers: Sequence[Consumer]) -> int:
 
 class Worker:
     def __init__(
-        self, engine: Engine, consumers: Sequence[Consumer], *, threads: int = 4, poll_seconds: float = 0.5
+        self,
+        engine: Engine,
+        consumers: Sequence[Consumer],
+        tasks: Sequence[Task] = (),
+        *,
+        threads: int = 4,
+        poll_seconds: float = 0.5,
     ) -> None:
-        self.engine, self.consumers = engine, consumers
+        self.engine, self.consumers, self.tasks = engine, consumers, tasks
         self.threads, self.poll_seconds = threads, poll_seconds
         self.stopping = threading.Event()
 
@@ -223,9 +230,22 @@ class Worker:
         # One delivery per consumer per round, so a busy consumer cannot starve the others.
         return any([process_one(self.engine, c) for c in self.consumers if not self.stopping.is_set()])
 
+    def _schedule(self) -> bool:
+        for task in self.tasks:
+            try:
+                if run_if_due(self.engine, task):
+                    log.info("task finished", extra={"task": task.name})
+            except Exception:
+                # One broken task must not hold up the others. It stays due.
+                log.exception("task failed", extra={"task": task.name})
+        self.stopping.wait(30)
+        return True
+
     def run(self) -> None:
         register(self.engine, self.consumers)
         steps = [self._relay] + [self._process] * self.threads
+        if self.tasks:
+            steps.append(self._schedule)
         workers = [threading.Thread(target=self._loop, args=(step,)) for step in steps]
         log.info("worker started", extra={"consumers": [c.name for c in self.consumers]})
         for thread in workers:
@@ -250,6 +270,8 @@ class QueueCollector(Collector):
         age = GaugeMetricFamily("event_queue_oldest_seconds", "Age of oldest due", labels=["consumer"])
         waiting = GaugeMetricFamily("outbox_undispatched_events", "Events the relay has not picked up")
         size = GaugeMetricFamily("database_size_bytes", "Database size on disk")
+        quality = GaugeMetricFamily("data_quality_violations", "Rows breaking a rule", labels=["check"])
+        succeeded = GaugeMetricFamily("periodic_task_last_success_seconds", "Unix time", labels=["task"])
         connections = GaugeMetricFamily("database_connections_ratio", "Used share of max_connections")
         try:
             with self.engine.connect() as conn:
@@ -266,6 +288,12 @@ class QueueCollector(Collector):
                     depth.add_metric([consumer, status], count)
                     if status == "pending":
                         age.add_metric([consumer], max(0.0, float(oldest)))
+                for check, violations in conn.execute(text('SELECT "check", violations FROM data_quality_results')):
+                    quality.add_metric([check], violations)
+                for task, moment in conn.execute(
+                    text("SELECT task, extract(epoch FROM succeeded_at) FROM periodic_runs")
+                ):
+                    succeeded.add_metric([task], float(moment))
                 row = conn.execute(
                     text("""
                         SELECT (SELECT count(*) FROM outbox_events WHERE dispatched_at IS NULL),
@@ -281,4 +309,4 @@ class QueueCollector(Collector):
         except Exception:
             log.exception("queue metrics unavailable")
             up.add_metric([], 0)
-        return [up, depth, age, waiting, size, connections]
+        return [up, depth, age, waiting, size, connections, quality, succeeded]

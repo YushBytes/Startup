@@ -13,6 +13,11 @@ class PlatformSettings(Settings):
     core_adapter: str = Field(default=NO_CORE, description="package.module:factory for Person 1's adapter")
     public_base_url: str = "http://localhost:3000"
     search_ranking: str = DEFAULT_RANKING
+    analytics_pseudonym_key: SecretStr = Field(
+        default=SecretStr("local-only-pseudonym-key"),
+        min_length=16,
+        description="Changing it breaks the link between past and future activity",
+    )
     worker_threads: int = Field(default=4, ge=1, le=64)
     worker_metrics_port: int = 9100
 

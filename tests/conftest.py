@@ -8,6 +8,7 @@ from common_utils.db import Base, make_engine
 from common_utils.web import install
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from platform_ops.analytics import Pseudonymizer
 from platform_ops.api import Context, mount
 from sqlalchemy import Engine, create_engine, make_url, text
 
@@ -62,6 +63,6 @@ def core() -> FakeCore:
 def client(db: Engine, core: FakeCore) -> Iterator[TestClient]:
     app = FastAPI()
     install(app)
-    mount(app, Context(db, core))
+    mount(app, Context(db, core, Pseudonymizer(b"test")))
     with TestClient(app) as test_client:
         yield test_client

@@ -26,6 +26,7 @@ class Action(StrEnum):
     CASE_ASSIGNED = "moderation.case_assigned"
     CASE_DECIDED = "moderation.case_decided"
     APPEAL_DECIDED = "moderation.appeal_decided"
+    DATASET_EXPORTED = "dataset.exported"
     EVENTS_REPLAYED = "events.replayed"
     EVENTS_REQUEUED = "events.requeued"
 

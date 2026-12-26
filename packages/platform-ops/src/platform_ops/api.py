@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from platform_ops import audit, moderation, notifications, search
+from platform_ops import analytics, audit, moderation, notifications, search
 from platform_ops.ports import CorePlatform, Principal
 
 
@@ -20,6 +21,7 @@ from platform_ops.ports import CorePlatform, Principal
 class Context:
     engine: Engine
     core: CorePlatform
+    pseudonym: analytics.Pseudonymizer
     search_ranking: str = search.DEFAULT_RANKING
 
     @contextmanager
@@ -42,6 +44,18 @@ def _user(request: Request, ctx: Ctx) -> Principal:
 
 
 User = Annotated[Principal, Depends(_user)]
+
+
+def _optional_user(request: Request, ctx: Ctx) -> Principal | None:
+    try:
+        return ctx.core.authenticate(request)
+    except ProblemError as error:
+        if error.status == 401:
+            return None
+        raise
+
+
+OptionalUser = Annotated[Principal | None, Depends(_optional_user)]
 
 
 def _moderator(user: User) -> Principal:
@@ -170,6 +184,46 @@ def get_email_preferences(ctx: Ctx, user: User) -> notifications.EmailPreference
 def set_email_preferences(ctx: Ctx, user: User, body: notifications.EmailPreferences) -> notifications.EmailPreferences:
     with ctx.transaction() as session:
         return notifications.set_preferences(session, user.user_id, body)
+
+
+@router.post("/analytics/events", status_code=202, tags=["analytics"])
+def collect_events(ctx: Ctx, user: OptionalUser, body: analytics.ClientBatch) -> analytics.IntakeResult:
+    with ctx.transaction() as session:
+        return analytics.collect(session, user, body)
+
+
+@router.get("/analytics/projects/{project_id}", tags=["analytics"])
+def get_project_stats(
+    ctx: Ctx, user: User, project_id: UUID, days: Annotated[int, Query(ge=1, le=365)] = 28
+) -> analytics.ProjectStats:
+    with ctx.transaction() as session:
+        return analytics.project_stats(session, ctx.core, user, project_id, days)
+
+
+@router.get("/admin/metrics", tags=["admin"])
+def list_metrics(
+    ctx: Ctx,
+    _: Administrator,
+    since: date,
+    until: date,
+    metric: Annotated[list[str], Query()] = [],  # noqa: B006
+) -> list[analytics.MetricPoint]:
+    if until < since or (until - since).days > 366:
+        raise ProblemError(422, "invalid_range", "Choose a range of at most 366 days.")
+    with ctx.transaction() as session:
+        return analytics.read_metrics(session, metric, since, until)
+
+
+@router.get("/privacy/consent", tags=["privacy"])
+def get_consent(ctx: Ctx, user: User) -> analytics.ConsentChoice:
+    with ctx.transaction() as session:
+        return analytics.get_consent(session, user.user_id)
+
+
+@router.put("/privacy/consent", tags=["privacy"])
+def set_consent(ctx: Ctx, user: User, body: analytics.ConsentChoice) -> analytics.ConsentChoice:
+    with ctx.transaction() as session:
+        return analytics.set_consent(session, ctx.pseudonym, user.user_id, body)
 
 
 def mount(app: FastAPI, context: Context) -> None:

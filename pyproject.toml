@@ -37,6 +37,8 @@ select = ["E", "F", "W", "I", "UP", "B", "S", "SIM", "RUF", "T20", "DTZ"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "S603", "S607", "T20"]
 "migrations/**" = ["E501"]
+# Metric SQL is assembled from constants in the same file. Request values are always bound parameters.
+"packages/platform-ops/src/platform_ops/analytics.py" = ["S608"]
 
 [tool.mypy]
 strict = true

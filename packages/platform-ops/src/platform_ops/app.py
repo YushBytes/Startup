@@ -6,7 +6,7 @@ from common_utils.tracing import setup_tracing
 from common_utils.web import install
 from fastapi import FastAPI
 
-from platform_ops import notifications, search
+from platform_ops import analytics, notifications, search
 from platform_ops.api import Context, mount
 from platform_ops.ports import CorePlatform, load_core
 from platform_ops.settings import PlatformSettings, get_settings
@@ -18,8 +18,16 @@ def start_observability(settings: PlatformSettings, service: str) -> None:
     setup_tracing(service, settings.app_env, settings.otlp_endpoint)
 
 
+def pseudonymizer(settings: PlatformSettings) -> analytics.Pseudonymizer:
+    return analytics.Pseudonymizer(settings.analytics_pseudonym_key.get_secret_value().encode())
+
+
 def build_consumers(settings: PlatformSettings, core: CorePlatform) -> dict[str, Consumer]:
-    consumers = [search.consumer(core), notifications.notifier(core)]
+    consumers = [
+        search.consumer(core),
+        notifications.notifier(core),
+        analytics.consumer(pseudonymizer(settings)),
+    ]
     if settings.smtp_host:
         sender = notifications.SmtpSender(
             settings.smtp_host,
@@ -41,5 +49,5 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Startup platform operations", version="1")
     install(app)
     engine = make_engine(settings.database_url.get_secret_value())
-    mount(app, Context(engine, load_core(settings.core_adapter), settings.search_ranking))
+    mount(app, Context(engine, load_core(settings.core_adapter), pseudonymizer(settings), settings.search_ranking))
     return app

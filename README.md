@@ -85,7 +85,7 @@ This section is the execution brief for the Person 1 coding agent. It describes 
 | 5 | Releases, distribution offers, licensing and artifacts | Published, locally accepted ([release list](docs/p1/phase-5-release.md)) |
 | 6 | Orders and payment provider integration | Published, locally accepted with a test double. **No real provider** ([release list](docs/p1/phase-6-release.md)) |
 | 7 | Entitlements, refunds, cancellation and access | Published, locally accepted with test doubles. **No real provider, no download service** ([release list](docs/p1/phase-7-release.md)) |
-| 8 | Integrated verification and production hardening | Pending |
+| 8 | Integrated verification and production hardening | Published, locally accepted. **Not run in hosted CI or staging** ([release list](docs/p1/phase-8-release.md), [threat model](docs/p1/threat-model.md)) |
 | 9 | Staging deployment, release readiness and handover | Pending |
 
 Person 1's publication destination is `origin/feat/p1-core-platform` in `YushBytes/Startup`. The last approved implementation commit before this roadmap was `8e3b9869f73bf9a3dae8823865fbe3ee7b2ace54` (Phase 2). This roadmap is a documentation-only update. The local Phase 3 candidate and its ownership correction must be reviewed before publication.

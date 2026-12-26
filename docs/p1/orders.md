@@ -99,6 +99,7 @@ An adapter implements `PaymentProvider` in `core_api/payments.py`. Before it is 
 - asking twice for a checkout of one order never allows two payments;
 - `close` really stops payment, and `history` finds payments, refunds and disputes whose webhook was lost;
 - repeating a refund with the same `refund_id` pays once;
+- every call to the provider has a timeout of a few seconds;
 - `event_id` stays the same when a message is repeated;
 - amounts are in the currency's smallest unit.
 

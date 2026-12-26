@@ -74,11 +74,11 @@ This section is the execution brief for the Person 1 coding agent. It describes 
 
 ### Status and branch safety
 
-| Phase | Deliverable | Status at roadmap publication |
+| Phase | Deliverable | Status |
 | --- | --- | --- |
 | 1 | API foundation and shared contracts | Published, locally accepted |
 | 2 | Accounts, authentication, MFA and authorization | Published, locally accepted |
-| 3 | Developer profiles, ownership and collaborators | Candidate local; ownership correction needs acceptance |
+| 3 | Developer profiles, ownership and collaborators | Published, locally accepted ([release list](docs/p1/phase-3-release.md)) |
 | 4 | Catalogue, submissions, review and publishing | Pending |
 | 5 | Releases, distribution offers, licensing and artifacts | Pending |
 | 6 | Orders and payment provider integration | Pending |

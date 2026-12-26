@@ -23,6 +23,7 @@ def make_engine(url: str, *, pool_size: int = 10) -> Engine:
     return create_engine(
         url,
         pool_pre_ping=True,
+        hide_parameters=True,  # bound values would otherwise appear in error messages and logs
         pool_size=pool_size,
         connect_args={"options": "-c timezone=UTC", "connect_timeout": 5},
     )

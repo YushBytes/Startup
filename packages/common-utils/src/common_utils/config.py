@@ -15,6 +15,8 @@ class Settings(BaseSettings):
 
     app_env: Literal["local", "test", "staging", "production"] = "local"
     database_url: SecretStr = Field(description="SQLAlchemy URL, postgresql+psycopg://...")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    otlp_endpoint: str | None = Field(default=None, description="OTLP/HTTP traces URL. Unset: no export")
 
     @property
     def is_shared(self) -> bool:

@@ -32,4 +32,3 @@ Update the API and the worker together.
 
 - One order cannot hold offers in different currencies.
 - A seller who closes their account keeps what they are owed in the ledger, but how it is paid is undecided.
-- Refunds, disputes and access come in Phase 7.

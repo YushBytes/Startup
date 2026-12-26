@@ -7,7 +7,7 @@ Four people own four parts of one platform. This repository currently holds two 
 - **Person 1**: accounts, sign-in and roles ([accounts and access](docs/p1/security.md)), developer
   profiles, projects and teams ([projects](docs/p1/projects.md)), the catalogue, reviews and publishing
   ([publishing](docs/p1/publishing.md)), versions, offers and licences ([releases](docs/p1/releases.md)), orders and
-  payments without a real provider yet ([orders](docs/p1/orders.md)). Access to bought files comes later.
+  payments without a real provider yet ([orders](docs/p1/orders.md)), access, refunds and payouts ([access](docs/p1/access.md)).
 - **Person 4**: infrastructure, events, search, analytics, moderation operations, observability and governance
   ([handover](docs/p4/handover.md)).
 
@@ -84,7 +84,7 @@ This section is the execution brief for the Person 1 coding agent. It describes 
 | 4 | Catalogue, submissions, review and publishing | Published, locally accepted ([release list](docs/p1/phase-4-release.md)) |
 | 5 | Releases, distribution offers, licensing and artifacts | Published, locally accepted ([release list](docs/p1/phase-5-release.md)) |
 | 6 | Orders and payment provider integration | Published, locally accepted with a test double. **No real provider** ([release list](docs/p1/phase-6-release.md)) |
-| 7 | Entitlements, refunds, cancellation and access | Pending |
+| 7 | Entitlements, refunds, cancellation and access | Published, locally accepted with test doubles. **No real provider, no download service** ([release list](docs/p1/phase-7-release.md)) |
 | 8 | Integrated verification and production hardening | Pending |
 | 9 | Staging deployment, release readiness and handover | Pending |
 

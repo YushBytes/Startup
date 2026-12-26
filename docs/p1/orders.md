@@ -4,7 +4,7 @@ Status: the domain is complete and tested. **No real payment provider is connect
 been made.** `PAYMENT_PROVIDER=local` is a test double: it moves no money, and staging and production refuse to start with it.
 Without a provider, or without `COMMISSION_BPS`, only free offers can be ordered.
 
-An order gives **no access** to files yet. That is Phase 7, which starts from `order.paid`.
+What a paid order gives, and refunds, disputes and payouts: [access](access.md).
 
 ## Buying
 
@@ -38,6 +38,7 @@ database refuses to change those rows.
 | `pending` | `paid` | The provider confirmed exactly the total in the right currency. A free order is paid at once |
 | `pending` | `cancelled` | The buyer cancelled |
 | `pending` | `expired` | `CHECKOUT_MINUTES` passed, the checkout is closed and the provider knows of no payment |
+| `paid` | `refunded` | Everything was paid back |
 | `cancelled`, `expired` | `paid` | The payment was made just before. The money is there, so the order counts |
 
 A failed attempt only sets `payment_failed_at`; the buyer can try again.
@@ -54,6 +55,8 @@ Money that does not fit an order changes no order. It appears in `GET /admin/pay
 | --- | --- |
 | `amount_mismatch` | Compare with the provider. Refund it there |
 | `paid_twice` | A second charge for something already bought. Refund it there |
+| `account_gone` | The buyer closed their account before the money came. Refund it there |
+| `refund_too_large` | More went back than was paid, for example a refund and a lost dispute. Look at both there |
 | `unknown_order`, `wrong_checkout`, `payment_reused` | Our records and theirs differ. Find out why before refunding |
 
 Then `POST /admin/payment-problems/{id}/solve` with a note. It is audited, and moves no money.
@@ -70,9 +73,9 @@ Every process that serves the API or runs the worker needs the same payment sett
 
 `seller_ledger` gets one entry per paid item: gross, commission and net. Entries never change; corrections are new entries. The
 commission is fixed when the order is placed and rounded down. `GET /me/earnings` shows the totals. **It promises no payout
-date, and nothing is paid out.** Tax is neither calculated nor shown.
+date.** Tax is neither calculated nor shown.
 
-## For Person 4 and Phase 7
+## For Person 4
 
 `order.paid` is written in the same transaction as the status and the ledger, exactly once per order. It is the confirmed
 payment. Never act on anything earlier.
@@ -94,7 +97,8 @@ An adapter implements `PaymentProvider` in `core_api/payments.py`. Before it is 
 
 - a changed body and a wrong secret are refused;
 - asking twice for a checkout of one order never allows two payments;
-- `close` really stops payment, and `payments` finds a payment whose webhook was lost;
+- `close` really stops payment, and `history` finds payments, refunds and disputes whose webhook was lost;
+- repeating a refund with the same `refund_id` pays once;
 - `event_id` stays the same when a message is repeated;
 - amounts are in the currency's smallest unit.
 
@@ -103,5 +107,5 @@ An adapter implements `PaymentProvider` in `core_api/payments.py`. Before it is 
 Set `PAYMENT_PROVIDER=local` and `COMMISSION_BPS=1000`, place an order, then:
 
 ```bash
-uv run core-api local-payment ORDER_ID          # or --failed
+uv run core-api local-payment ORDER_ID          # or --type payment.failed, refund.succeeded, dispute.opened …
 ```

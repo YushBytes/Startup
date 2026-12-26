@@ -1,8 +1,22 @@
 name: startup
 
+x-app: &app
+  image: ${APP_IMAGE:-startup-platform:local}
+  build:
+    context: .
+    dockerfile: infrastructure/docker/Dockerfile
+  profiles: [app]
+  environment:
+    APP_ENV: local
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-startup}:${POSTGRES_PASSWORD:-startup-local-only}@postgres:5432/${POSTGRES_DB:-startup}
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061  # pinned: see docs/runbooks/database-failure.md
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-startup}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-startup-local-only}
@@ -17,5 +31,59 @@ services:
       timeout: 3s
       retries: 30
 
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:${API_PORT:-58000}:8000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/readyz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  worker:
+    <<: *app
+    command: ["platform-ops", "worker"]
+    stop_grace_period: 40s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; assert b'database_up 1.0' in r.urlopen('http://127.0.0.1:9100/metrics', timeout=2).read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: [observability]
+    volumes:
+      - ./infrastructure/monitoring:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-59090}:9090"
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: [observability]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-startup-local-only}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./infrastructure/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-53000}:3000"
+    depends_on: [prometheus]
+
 volumes:
   postgres-data:
+  prometheus-data:

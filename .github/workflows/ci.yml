@@ -37,3 +37,24 @@ jobs:
           uv run --locked pip-audit --require-hashes --disable-pip -r /tmp/requirements.txt
       - name: Secrets in history
         run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.24.3 git /repo --redact --no-banner
+
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Alert rules
+        run: >
+          docker run --rm --entrypoint promtool -v "$PWD/infrastructure/monitoring:/m" prom/prometheus:v3.1.0
+          test rules /m/alerts.test.yml
+      - name: Start the whole system
+        run: docker compose --profile app --profile observability up -d --build --wait
+      - run: curl --fail --silent http://127.0.0.1:58000/readyz
+      - name: Load test, then prove that a backup of its data restores
+        run: |
+          uv sync --locked --all-packages
+          uv run python -m tests.load
+          bash scripts/restore-drill.sh startup_load
+      - if: failure()
+        run: docker compose --profile app --profile observability logs --tail 200

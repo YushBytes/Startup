@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from common_utils.correlation import current_correlation_id
 
-_STANDARD = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
+_STANDARD = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName", "color_message"}
 _SENSITIVE_KEY = re.compile(
     r"passw|secret|token|authorization|cookie|api_?key|credential|email|phone|card", re.IGNORECASE
 )

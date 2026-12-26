@@ -28,7 +28,20 @@ with Session(engine) as session, session.begin():
 The event commits or rolls back with the change. Publish `project.updated` when any searchable field changes,
 including the developer's display name, and `project.status_changed` whenever visibility changes.
 
-To mount the routes: `platform_ops.api.mount(app, Context(engine, core))`.
+Record every sensitive action in the same transaction as the change: account status and role changes, project decisions,
+payout changes, access revocation and administrator overrides.
+
+```python
+from platform_ops import audit
+
+audit.record(
+    session, audit.Action.PAYOUT_CHANGED, actor=admin_id, target_type="user", target_id=developer_id, reason=why
+)
+```
+
+The [HTTP routes](http.md) run as their own service: `platform_ops.app:create_app`. To serve them from the core API
+instead, call `platform_ops.api.mount(app, Context(engine, core, pseudonym))`, with `pseudonym` from
+`platform_ops.app.pseudonymizer(settings)`.
 
 ## Embeddings (Person 2)
 

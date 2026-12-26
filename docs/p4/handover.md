@@ -16,8 +16,7 @@ other owners. Nothing has run in staging or production.
 ## Interfaces
 
 - Events: [catalogue and rules](../contracts/events.md). 22 types, version 1.
-- HTTP: under `/api/v1`; open `/docs` on a running API. Areas: search, reports, moderation, notifications, analytics,
-  privacy, and admin (audit, metrics, legal holds). Errors are `application/problem+json`.
+- HTTP: [24 routes with their schemas and access rules](../contracts/http.md). Errors are `application/problem+json`.
 - From Person 1: [the `CorePlatform` adapter](../contracts/core-platform.md).
 - From Persons 2 and 3: [metric names](../contracts/telemetry.md).
 - Operator commands: `uv run platform-ops --help`.
@@ -37,7 +36,7 @@ Run on 26 December 2026, on a Windows 11 laptop with 8 threads and PostgreSQL 17
 
 | Gate | Command | Result |
 | --- | --- | --- |
-| Lint, format, types, tests | `bash scripts/check.sh` | 106 tests pass |
+| Lint, format, types, tests | `bash scripts/check.sh` | 107 tests pass |
 | Alert rules | `promtool test rules` (see CI) | Pass |
 | Dependencies | `pip-audit` | No known vulnerabilities |
 | Secrets in history | `gitleaks git` | No leaks |
@@ -60,20 +59,7 @@ The GitHub workflows have not run yet. Their commands were run locally, apart fr
 
 ## Limits and open points
 
-**Needs another owner**
-
-- Person 1: the adapter. Until it exists nobody can sign in, the catalogue is empty, and staging refuses to start.
-- Person 1: apply `moderation.case_decided` and reverse it on an overturned `moderation.appeal_decided`. This module records
-  decisions; it does not change projects or accounts.
-- Person 1: send password-reset and verification emails directly, not as events.
-- Person 2: choose an embedding model, so the vector table can be added.
-- Person 3: run long scans and builds with their own worker and timeout ([ADR 2](../adr/0002-events-in-postgresql.md)).
-
-**Needs a team decision**
-
-- Agreement on both ADRs and the contracts in `docs/contracts`.
-- Hosting, the email provider, and where alerts are sent.
-- Retention periods and the legal questions in the [data inventory](../data-inventory.md).
+**Needs other people:** see [the list for each person](needed-from-others.md).
 
 **Known limits**
 

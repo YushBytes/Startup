@@ -21,5 +21,5 @@ claim deliveries with `FOR UPDATE SKIP LOCKED` and a lease.
 - Workers poll, so an event waits up to about half a second.
 - A handler holds a transaction for as long as it runs. That suits short work. Person 3's long builds should run with
   their own worker, a longer timeout, and few threads.
-- Revisit when measured load reaches a meaningful share of the measured throughput (153 deliveries per second on a laptop, in the [handover](../p4/handover.md)), or when something
-  needs a shared cache or rate limiter. `publish` and the handler signature would stay the same.
+- Revisit when load reaches a meaningful share of the measured throughput (153 deliveries per second on a laptop, see
+  the [handover](../p4/handover.md)), or when something needs a shared cache or rate limiter. `publish` and the handler signature would stay the same.

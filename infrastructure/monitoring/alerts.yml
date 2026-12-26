@@ -28,6 +28,14 @@ groups:
           summary: "{{ $labels.route }} takes {{ $value | humanizeDuration }} at p95"
           runbook: docs/runbooks/database-failure.md
 
+      - alert: AccessDeniedSpike
+        expr: sum(increase(http_requests_total{status=~"401|403|429"}[10m])) > 300
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $value | humanize }} requests were refused in 10 minutes"
+          runbook: docs/runbooks/access-abuse.md
+
       - alert: DatabaseDown
         expr: database_up == 0
         for: 1m

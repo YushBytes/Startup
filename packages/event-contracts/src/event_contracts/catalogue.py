@@ -29,10 +29,8 @@ _SPECS = [
     EventSpec("user.deletion_requested", 1, Producer.CORE, p.UserRef, "User asked for data erasure"),
     EventSpec("project.created", 1, Producer.CORE, p.ProjectRef, "Project record created"),
     EventSpec("project.updated", 1, Producer.CORE, p.ProjectRef, "Catalogue fields changed"),
-    EventSpec("project.invitation_created", 1, Producer.CORE, p.ProjectInvitation, "Someone was invited (proposed)"),
-    EventSpec(
-        "project.membership_changed", 1, Producer.CORE, p.ProjectMembershipChanged, "Collaborator changed (proposed)"
-    ),
+    EventSpec("project.invitation_created", 1, Producer.CORE, p.ProjectInvitation, "Someone was invited"),
+    EventSpec("project.membership_changed", 1, Producer.CORE, p.ProjectMembershipChanged, "Collaborator changed"),
     EventSpec("project.status_changed", 1, Producer.CORE, p.ProjectStatusChanged, "Lifecycle transition"),
     EventSpec("release.published", 1, Producer.CORE, p.ReleasePublished, "Version became available"),
     EventSpec("order.paid", 1, Producer.CORE, p.OrderPaid, "Payment confirmed by the provider"),

@@ -49,6 +49,7 @@ SAFE = {
     "smtp_host": "smtp.example",
     "email_from": "Startup <no-reply@startup.example>",
     "mfa_encryption_keys": [Fernet.generate_key().decode()],
+    "payment_provider": "none",  # not the one in a developer's .env
 }
 
 

@@ -1,0 +1,50 @@
+# The only way in from the internet. nginx fills in ${SERVER_NAME}.
+limit_req_zone $binary_remote_addr zone=general:10m rate=20r/s;
+limit_req_zone $binary_remote_addr zone=anonymous:10m rate=5r/s;
+limit_req_status 429;
+server_tokens off;
+
+server {
+    listen 80;
+    server_name ${SERVER_NAME};
+    location /.well-known/acme-challenge/ { root /var/www/acme; }
+    location / { return 308 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${SERVER_NAME};
+    ssl_certificate /certificates/fullchain.pem;
+    ssl_certificate_key /certificates/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+
+    client_max_body_size 1m;  # files do not go through this API
+    proxy_read_timeout 30s;
+    # Docker's name server, so that a replaced API container is found again.
+    resolver 127.0.0.11 valid=5s;
+    set $api http://api:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+
+    # For our own services and Prometheus, which use the internal network.
+    location /metrics { return 404; }
+    location /api/v1/internal { return 404; }
+
+    # Open to callers without an account.
+    location = /api/v1/analytics/events {
+        limit_req zone=anonymous burst=20 nodelay;
+        proxy_pass $api;
+    }
+    location ~ ^/api/v1/payments/[^/]+/webhook$ {
+        limit_req zone=general burst=100 nodelay;
+        proxy_pass $api;
+    }
+    location / {
+        limit_req zone=general burst=60 nodelay;
+        proxy_pass $api;
+    }
+}

@@ -49,8 +49,8 @@ echo "ok  answers over HTTPS and redirects HTTP"
 for path in /metrics /api/v1/internal/downloads /api/v1/%69nternal/downloads //api/v1/internal/downloads \
   /api/v1/me/../internal/downloads; do
   expect 404 --path-as-is -X POST "$site$path"
-  curl --silent --cacert "$work/fullchain.pem" --path-as-is -X POST "$site$path" | grep -q correlation_id &&
-    fail "$path reached the API"
+  answer=$(curl --silent --cacert "$work/fullchain.pem" --path-as-is -X POST "$site$path")
+  [[ $answer != *correlation_id* ]] || fail "$path reached the API"
 done
 echo "ok  internal routes and metrics are closed to the internet"
 
@@ -64,11 +64,12 @@ echo "ok  refuses large bodies and floods"
 
 password=$(sed -n 's/^APP_DATABASE_PASSWORD=//p' "$work/env")
 app_sql() { compose exec -T -e PGPASSWORD="$password" postgres psql -h 127.0.0.1 -U startup_app -d startup "$@"; }
-app_sql -Atc \
-  "SELECT count(*) FROM audit_log" | grep -qx 0 || fail "the application role cannot read"
+[[ $(app_sql -Atc "SELECT count(*) FROM audit_log") == 0* ]] || fail "the application role cannot read"
 refusal=$(app_sql -c "ALTER TABLE audit_log DISABLE TRIGGER ALL" 2>&1 || true)
 grep -q "must be owner" <<<"$refusal" || fail "the application role can change tables: $refusal"
-compose exec -T api sh -c 'env' | grep -q "$(sed -n 's/^POSTGRES_PASSWORD=//p' "$work/env")" && fail "the API knows the owner's password"
+known=$(compose exec -T api env)
+[[ $known == *APP_ENV=staging* ]] || fail "could not read the API's settings"
+[[ $known != *"$(sed -n 's/^POSTGRES_PASSWORD=//p' "$work/env")"* ]] || fail "the API knows the owner's password"
 echo "ok  the application cannot switch off the audit log's protection"
 
 docker run --detach --name startup-deployment-test-mail --network startup-deployment-test_inside --network-alias mail \
@@ -85,8 +86,8 @@ class Mail(socketserver.StreamRequestHandler):
             self.wfile.write(b"250 ok\r\n")
 socketserver.ThreadingTCPServer(("", 2525), Mail).serve_forever()' >/dev/null
 # promtool tests the rules and their delays. This tests the rest of the way to a person.
-compose exec -T prometheus wget -qO- http://localhost:9090/api/v1/alertmanagers | grep -q 'alertmanager:9093' ||
-  fail "Prometheus does not know the alertmanager"
+managers=$(compose exec -T prometheus wget -qO- http://localhost:9090/api/v1/alertmanagers)
+[[ $managers == *alertmanager:9093* ]] || fail "Prometheus does not know the alertmanager"
 compose exec -T alertmanager amtool --alertmanager.url=http://localhost:9093 alert add DeploymentTest severity=page
 for _ in $(seq 30); do
   mail=$(docker logs startup-deployment-test-mail 2>&1)

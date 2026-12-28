@@ -1,0 +1,18 @@
+[project]
+name = "ai-intelligence"
+version = "0.1.0"
+description = "Model gateway, project analysis, publishing help, compatibility, retrieval and evaluation"
+requires-python = ">=3.13"
+dependencies = ["common-utils", "event-contracts", "httpx2>=2.18", "packaging>=24", "pgvector>=0.4", "platform-ops", "uvicorn>=0.34"]
+
+[project.scripts]
+ai-intelligence = "ai_intelligence.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+common-utils = { workspace = true }
+event-contracts = { workspace = true }
+platform-ops = { workspace = true }

@@ -9,8 +9,8 @@ from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from common_utils.web import ProblemError
-from event_contracts.payloads import Outcome
-from platform_ops import audit
+from event_contracts.payloads import AnalysisRequested, Outcome
+from platform_ops import audit, outbox
 from platform_ops.ports import Principal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import delete, select, update
@@ -251,6 +251,12 @@ def analysis_context(session: Session, project_id: UUID) -> AnalysisContext:
         files=[_view(row) for row in session.scalars(files.order_by(ArtifactReport.created_at.desc()).limit(20))],
         questions=_suggestions(session, project_id).questions,
     )
+
+
+def request_analysis(session: Session, user: Principal, project_id: UUID) -> None:
+    projects.editable(session, user, project_id)
+    _for_ai(session, project_id, lock=False)
+    outbox.publish(session, "analysis.requested", AnalysisRequested(project_id=project_id))
 
 
 def record_analysis(session: Session, project_id: UUID, r: Analysis) -> Suggestions:

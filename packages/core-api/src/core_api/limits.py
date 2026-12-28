@@ -18,7 +18,7 @@ from core_api.models import RateLimit
 Rule = Literal[
     "sign_in", "register", "email", "link", "address", "password", "account", "account_network", "device", "code",
     "project", "invitation", "submission", "offer", "order",
-    "download",
+    "download", "analysis",
 ]  # fmt: skip
 RULES: dict[Rule, tuple[int, timedelta]] = {
     # Per network address
@@ -46,6 +46,8 @@ RULES: dict[Rule, tuple[int, timedelta]] = {
     "order": (60, timedelta(hours=1)),
     # Files one person can get
     "download": (120, timedelta(hours=1)),
+    # AI runs for one project, because each one costs money
+    "analysis": (20, timedelta(days=1)),
 }
 
 

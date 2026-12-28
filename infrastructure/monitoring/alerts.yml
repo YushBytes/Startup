@@ -93,7 +93,7 @@ groups:
           summary: "{{ $labels.check }}: {{ $value }} violations"
           runbook: docs/runbooks/data-quality.md
 
-  # These stay silent until Persons 2 and 3 publish the metrics named in docs/contracts/telemetry.md.
+  # These stay silent until the AI service runs, and until Person 3 publishes the metrics named in docs/contracts/telemetry.md.
   - name: other-owners
     rules:
       - alert: AiSpendHigh

@@ -17,3 +17,9 @@ scrape_configs:
   - job_name: worker
     static_configs:
       - targets: ["worker:9100"]
+  # Found by name, so that ServiceDown does not fire where the AI service is not switched on.
+  - job_name: ai
+    dns_sd_configs:
+      - names: [ai]
+        type: A
+        port: 8001

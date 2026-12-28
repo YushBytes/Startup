@@ -1,0 +1,748 @@
+{
+  "about": "Synthetic requirements, customer systems and test runs, with the verdict that a careful engineer would give. A verdict that promises more than this one is a false promise.",
+  "cases": [
+    {
+      "id": "proven-by-a-test",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          },
+          {
+            "kind": "os",
+            "name": "operating system",
+            "spec": "linux,macos",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        }
+      },
+      "tested": [
+        {
+          "system": {
+            "os": "linux",
+            "os_version": "Ubuntu 24.04",
+            "architecture": "x86_64",
+            "runtimes": {
+              "python": "3.12.7"
+            }
+          },
+          "passed": true,
+          "ref": "run 101"
+        }
+      ],
+      "expected": "compatible"
+    },
+    {
+      "id": "everything-fits-but-untested",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          },
+          {
+            "kind": "os",
+            "name": "operating system",
+            "spec": "linux,macos",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          },
+          {
+            "kind": "memory_mb",
+            "name": "memory",
+            "spec": "4096",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        },
+        "memory_mb": 16384
+      },
+      "expected": "likely_compatible"
+    },
+    {
+      "id": "tested-on-another-system-only",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          },
+          {
+            "kind": "os",
+            "name": "operating system",
+            "spec": "linux,macos",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        }
+      },
+      "tested": [
+        {
+          "system": {
+            "os": "macos",
+            "os_version": "15.1",
+            "architecture": "arm64",
+            "runtimes": {
+              "python": "3.12.7"
+            }
+          },
+          "passed": true,
+          "ref": "run 102"
+        }
+      ],
+      "expected": "likely_compatible"
+    },
+    {
+      "id": "runtime-too-old",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.9.2"
+        }
+      },
+      "expected": "incompatible"
+    },
+    {
+      "id": "runtime-10-is-newer-than-9",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.9",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.10.1"
+        }
+      },
+      "expected": "likely_compatible"
+    },
+    {
+      "id": "runtime-too-new",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "runtime",
+            "name": "node",
+            "spec": ">=18,<21",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "architecture": "x86_64",
+        "runtimes": {
+          "node": "22.11.0"
+        }
+      },
+      "expected": "incompatible"
+    },
+    {
+      "id": "runtime-version-too-vague",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3"
+        }
+      },
+      "expected": "unknown"
+    },
+    {
+      "id": "wrong-operating-system",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "os",
+            "name": "operating system",
+            "spec": "linux,macos",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "windows",
+        "os_version": "11",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.1"
+        }
+      },
+      "expected": "incompatible"
+    },
+    {
+      "id": "wrong-processor",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "architecture",
+            "name": "processor",
+            "spec": "x86_64",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "macos",
+        "architecture": "arm64"
+      },
+      "expected": "incompatible"
+    },
+    {
+      "id": "memory-not-stated",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "memory_mb",
+            "name": "memory",
+            "spec": "8192",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        }
+      },
+      "expected": "unknown"
+    },
+    {
+      "id": "not-enough-storage",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "storage_mb",
+            "name": "storage",
+            "spec": "51200",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        },
+        "storage_mb": 20480
+      },
+      "expected": "incompatible"
+    },
+    {
+      "id": "needs-a-gpu-and-has-none",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "gpu",
+            "name": "gpu",
+            "spec": "nvidia",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        },
+        "gpu_vendor": "none"
+      },
+      "expected": "incompatible"
+    },
+    {
+      "id": "driver-too-old",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "gpu",
+            "name": "gpu",
+            "spec": "nvidia",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          },
+          {
+            "kind": "gpu_driver",
+            "name": "nvidia",
+            "spec": ">=535",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        },
+        "gpu_vendor": "nvidia",
+        "gpu_driver": "470.223.02"
+      },
+      "expected": "incompatible"
+    },
+    {
+      "id": "database-not-mentioned",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          },
+          {
+            "kind": "service",
+            "name": "postgresql",
+            "spec": "required",
+            "basis": "inferred",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:dependencies"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        }
+      },
+      "expected": "unknown"
+    },
+    {
+      "id": "only-a-guess-is-unmet",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          },
+          {
+            "kind": "memory_mb",
+            "name": "memory",
+            "spec": "32768",
+            "basis": "inferred",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "docker-compose.yml"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        },
+        "memory_mb": 8192
+      },
+      "expected": "unknown"
+    },
+    {
+      "id": "offline-computer",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "network",
+            "name": "internet",
+            "spec": "required",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        },
+        "network": false
+      },
+      "expected": "incompatible"
+    },
+    {
+      "id": "nothing-is-known-about-the-project",
+      "requirements": {
+        "requirements": []
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        }
+      },
+      "expected": "unknown"
+    },
+    {
+      "id": "nothing-is-known-about-the-system",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "os",
+            "name": "operating system",
+            "spec": "linux,macos",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          },
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {},
+      "expected": "unknown"
+    },
+    {
+      "id": "a-test-failed-here",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          },
+          {
+            "kind": "os",
+            "name": "operating system",
+            "spec": "linux,macos",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        }
+      },
+      "tested": [
+        {
+          "system": {
+            "os": "linux",
+            "os_version": "Ubuntu 24.04",
+            "architecture": "x86_64",
+            "runtimes": {
+              "python": "3.12.7"
+            }
+          },
+          "passed": false,
+          "ref": "run 103"
+        }
+      ],
+      "expected": "incompatible"
+    },
+    {
+      "id": "a-test-does-not-hide-an-unmet-requirement",
+      "requirements": {
+        "requirements": [
+          {
+            "kind": "runtime",
+            "name": "python",
+            "spec": ">=3.12,<4",
+            "basis": "observed",
+            "evidence": [
+              {
+                "source": "manifest",
+                "ref": "pyproject.toml:requires-python"
+              }
+            ]
+          },
+          {
+            "kind": "memory_mb",
+            "name": "memory",
+            "spec": "16384",
+            "basis": "declared",
+            "evidence": [
+              {
+                "source": "documentation",
+                "ref": "README.md:requirements"
+              }
+            ]
+          }
+        ]
+      },
+      "system": {
+        "os": "linux",
+        "os_version": "Ubuntu 24.04",
+        "architecture": "x86_64",
+        "runtimes": {
+          "python": "3.12.7"
+        },
+        "memory_mb": 4096
+      },
+      "tested": [
+        {
+          "system": {
+            "os": "linux",
+            "os_version": "Ubuntu 24.04",
+            "architecture": "x86_64",
+            "runtimes": {
+              "python": "3.12.7"
+            }
+          },
+          "passed": true,
+          "ref": "run 104"
+        }
+      ],
+      "expected": "incompatible"
+    }
+  ]
+}

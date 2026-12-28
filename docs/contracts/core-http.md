@@ -96,6 +96,7 @@ for access to downloads still stands. Its route comes with entitlements.
 | POST | `/api/v1/projects/{project_id}/offers/{offer_id}/reprice` | Signed in | `Price` | `OfferView` |
 | POST | `/api/v1/projects/{project_id}/offers/{offer_id}/retire` | Signed in | - | `OfferView` |
 | GET | `/api/v1/projects/{project_id}/suggestions` | Signed in | - | `Suggestions` |
+| POST | `/api/v1/projects/{project_id}/analysis` | Signed in | - | - |
 | POST | `/api/v1/projects/{project_id}/proposals/{proposal_id}/decision` | Signed in | `ProposalDecision` | `ProposalView` |
 | POST | `/api/v1/projects/{project_id}/questions/{question_id}/answer` | Signed in | `AnswerRequest` | `QuestionView` |
 | GET | `/api/v1/projects/{project_id}/submissions` | Signed in | - | list of `SubmissionView` |

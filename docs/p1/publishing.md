@@ -71,6 +71,8 @@ active member of staff, and announced only when it is true. `GET /admin/moderati
 
 ## For Person 2: suggestions
 
+The team asks with `POST /projects/{project_id}/analysis`, which publishes `analysis.requested`.
+
 1. `GET /internal/projects/{project_id}/analysis` returns the text, its `revision`, the file checks and the developer's answers. It gives 403
    `ai_not_allowed` until the owner turns `ai_allowed` on.
 2. `POST` to the same path sends one run: `run_id`, the `revision` that was read, `source` (model, prompt and schema versions), `outcome`,

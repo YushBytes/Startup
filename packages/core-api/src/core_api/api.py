@@ -583,6 +583,14 @@ def get_suggestions(ctx: Ctx, user: User, project_id: UUID) -> evidence.Suggesti
         return evidence.suggestions(session, user, project_id)
 
 
+@router.post("/projects/{project_id}/analysis", status_code=202, tags=["publishing"])
+def request_analysis(ctx: Ctx, core: Services, user: User, project_id: UUID) -> None:
+    """Ask the AI service for suggestions. They appear under `suggestions` when it is done."""
+    with ctx.transaction() as session:
+        evidence.request_analysis(session, user, project_id)
+        limits.spend(session, core.settings.analytics_pseudonym_key, "analysis", str(project_id))
+
+
 @router.post("/projects/{project_id}/proposals/{proposal_id}/decision", tags=["publishing"])
 def decide_proposal(
     ctx: Ctx, user: User, project_id: UUID, proposal_id: UUID, body: evidence.ProposalDecision

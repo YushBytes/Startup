@@ -105,6 +105,41 @@ services:
       timeout: 3s
       retries: 12
 
+  # Off until there is a provider key: add COMPOSE_PROFILES=ai and GEMINI_API_KEY to the settings.
+  ai:
+    <<: *app
+    profiles: [ai]
+    command: ["uvicorn", "ai_intelligence.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
+    stop_grace_period: 40s
+    environment:
+      - APP_ENV=${APP_ENV:?}
+      - DATABASE_URL=postgresql+psycopg://startup_app:${APP_DATABASE_PASSWORD:?}@postgres:5432/startup
+      - CORE_ADAPTER=core_api.platform_adapter:create
+      - CORE_API_URL=http://api:8000
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:?}
+      - ANALYTICS_PSEUDONYM_KEY=${ANALYTICS_PSEUDONYM_KEY:?}
+      - AI_SERVICE_KEY=${AI_SERVICE_KEY:?}
+      - ARTIFACTS_SERVICE_KEY=${ARTIFACTS_SERVICE_KEY:?}
+      - MFA_ENCRYPTION_KEYS=${MFA_ENCRYPTION_KEYS:?}
+      - SMTP_HOST=${SMTP_HOST:?}
+      - EMAIL_FROM=${EMAIL_FROM:?}
+      - GEMINI_API_KEY
+      - AI_DAILY_BUDGET_USD
+      - FALLBACK_BASE_URL
+      - FALLBACK_API_KEY
+      - FALLBACK_MODEL
+      - FALLBACK_INPUT_PRICE
+      - FALLBACK_OUTPUT_PRICE
+      - ARTIFACTS_API_URL
+      - OTLP_ENDPOINT
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8001/readyz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   prometheus:
     image: prom/prometheus:v3.1.0
     restart: unless-stopped

@@ -2,16 +2,18 @@
 
 A marketplace where developers publish software and customers find, assess, buy and use it.
 
-Four people own four parts of one platform. This repository currently holds two of them:
+Four people own four parts of one platform. This repository currently holds three of them:
 
 - **Person 1**: accounts, sign-in and roles ([accounts and access](docs/p1/security.md)), developer
   profiles, projects and teams ([projects](docs/p1/projects.md)), the catalogue, reviews and publishing
   ([publishing](docs/p1/publishing.md)), versions, offers and licences ([releases](docs/p1/releases.md)), orders and
   payments without a real provider yet ([orders](docs/p1/orders.md)), access, refunds and payouts ([access](docs/p1/access.md)).
+- **Person 2**: model gateway, project analysis, publishing suggestions, compatibility, retrieval and evaluation
+  ([handover](docs/p2/handover.md)).
 - **Person 4**: infrastructure, events, search, analytics, moderation operations, observability and governance
   ([handover](docs/p4/handover.md)).
 
-Persons 2 and 3: start with [what you connect to](docs/contracts/core-http.md).
+Person 3: start with [what you connect to](docs/contracts/core-http.md).
 
 ## Set up
 
@@ -54,6 +56,7 @@ Tests create and drop their own `startup_test_*` databases. They do not touch yo
 | `packages/common-utils` | Settings, database, logging, tracing and HTTP conventions |
 | `packages/core-api` | Accounts, sign-in, roles, and the process that serves every route |
 | `packages/platform-ops` | Events worker, search, moderation, notifications, analytics, governance |
+| `packages/ai-intelligence` | The AI service: suggestions, compatibility, answers from documentation |
 | `infrastructure`, `scripts` | Image, monitoring, backups |
 | `migrations` | One Alembic history for the whole platform |
 | `docs/contracts` | What the four modules expect from each other |

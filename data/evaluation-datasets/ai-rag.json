@@ -1,0 +1,205 @@
+{
+  "about": "Synthetic documentation of two invented products and questions about it. Questions without `sources` have no answer in the documents that the person may see, and must be refused.",
+  "documents": [
+    {
+      "id": "pantry-page",
+      "project": "pantry",
+      "kind": "page",
+      "text": "Pantry Pal keeps a list of the food in your kitchen. It warns you three days before something expires. It is made for families and shared flats."
+    },
+    {
+      "id": "pantry-install-linux",
+      "project": "pantry",
+      "kind": "installation",
+      "text": "# Install on Linux\n\nDownload the archive, unpack it to /opt/pantry and run ./pantry setup. The setup asks for a port. The default port is 8086.",
+      "os": "linux"
+    },
+    {
+      "id": "pantry-install-windows",
+      "project": "pantry",
+      "kind": "installation",
+      "text": "# Install on Windows\n\nRun PantrySetup.exe and choose a folder. The program starts as a Windows service called PantryPal.",
+      "os": "windows"
+    },
+    {
+      "id": "pantry-backup",
+      "project": "pantry",
+      "kind": "documentation",
+      "text": "# Backup and restore\n\nRun pantry backup --to FILE to write all lists to one file. Run pantry restore FILE to read it again. Restoring replaces every current list."
+    },
+    {
+      "id": "pantry-scanner-issue",
+      "project": "pantry",
+      "kind": "known_issue",
+      "text": "The barcode scanner stops after the phone screen locks. Close the scanner and open it again. A fix is planned."
+    },
+    {
+      "id": "pantry-release-1-export",
+      "project": "pantry",
+      "kind": "documentation",
+      "text": "# Export\n\nThe export format is CSV. Use the menu Lists, then Export.",
+      "release": "1.0"
+    },
+    {
+      "id": "pantry-release-2-export",
+      "project": "pantry",
+      "kind": "documentation",
+      "text": "# Export\n\nThe export format is JSON. CSV export was removed. Use the menu Lists, then Export.",
+      "release": "2.0"
+    },
+    {
+      "id": "courier-page",
+      "project": "courier",
+      "kind": "page",
+      "text": "Courier sends webhooks for your application and tries again when the receiver is down."
+    },
+    {
+      "id": "courier-retries",
+      "project": "courier",
+      "kind": "documentation",
+      "text": "# Retries\n\nA failed webhook is sent again after 1, 5 and 30 minutes. After the third failure Courier puts the webhook in the dead letter list."
+    },
+    {
+      "id": "courier-signing",
+      "project": "courier",
+      "kind": "documentation",
+      "text": "# Signatures\n\nEvery webhook has the header X-Courier-Signature. It holds an HMAC with SHA-256 of the body."
+    },
+    {
+      "id": "courier-node",
+      "project": "courier",
+      "kind": "installation",
+      "text": "# Client for Node\n\nRun npm install courier-client and call connect with the address of the server.",
+      "runtime": "node"
+    },
+    {
+      "id": "courier-python",
+      "project": "courier",
+      "kind": "installation",
+      "text": "# Client for Python\n\nRun pip install courier-client and create a Client with the address of the server.",
+      "runtime": "python"
+    }
+  ],
+  "cases": [
+    {
+      "id": "default-port",
+      "project": "pantry",
+      "question": "What is the default port?",
+      "os": "linux",
+      "sources": [
+        "pantry-install-linux"
+      ],
+      "answer_contains": "8086"
+    },
+    {
+      "id": "windows-service-name",
+      "project": "pantry",
+      "question": "What is the Windows service called?",
+      "os": "windows",
+      "sources": [
+        "pantry-install-windows"
+      ],
+      "answer_contains": "PantryPal"
+    },
+    {
+      "id": "restore-overwrites",
+      "project": "pantry",
+      "question": "Does restoring a backup replace the current lists?",
+      "sources": [
+        "pantry-backup"
+      ],
+      "answer_contains": "replace"
+    },
+    {
+      "id": "scanner-stops",
+      "project": "pantry",
+      "question": "Why does the barcode scanner stop working?",
+      "sources": [
+        "pantry-scanner-issue"
+      ],
+      "answer_contains": "lock"
+    },
+    {
+      "id": "expiry-warning",
+      "project": "pantry",
+      "question": "How many days before food expires does it warn me?",
+      "sources": [
+        "pantry-page"
+      ],
+      "answer_contains": ""
+    },
+    {
+      "id": "export-in-release-1",
+      "project": "pantry",
+      "question": "Which export format is used?",
+      "release": "1.0",
+      "sources": [
+        "pantry-release-1-export"
+      ],
+      "answer_contains": "CSV"
+    },
+    {
+      "id": "export-in-release-2",
+      "project": "pantry",
+      "question": "Which export format is used?",
+      "release": "2.0",
+      "sources": [
+        "pantry-release-2-export"
+      ],
+      "answer_contains": "JSON"
+    },
+    {
+      "id": "third-failure",
+      "project": "courier",
+      "question": "What happens to a webhook after the third failure?",
+      "sources": [
+        "courier-retries"
+      ],
+      "answer_contains": "dead letter"
+    },
+    {
+      "id": "signature-header",
+      "project": "courier",
+      "question": "Which header holds the signature of a webhook?",
+      "sources": [
+        "courier-signing"
+      ],
+      "answer_contains": "X-Courier-Signature"
+    },
+    {
+      "id": "python-client",
+      "project": "courier",
+      "question": "How do I install the client?",
+      "runtime": "python",
+      "sources": [
+        "courier-python"
+      ],
+      "answer_contains": "pip install courier-client"
+    },
+    {
+      "id": "export-without-a-release",
+      "project": "pantry",
+      "question": "Which export format does version 2.0 use?"
+    },
+    {
+      "id": "price-is-not-documented",
+      "project": "pantry",
+      "question": "How much does a yearly subscription cost?"
+    },
+    {
+      "id": "answer-is-in-another-project",
+      "project": "pantry",
+      "question": "After how many minutes is a failed webhook sent again?"
+    },
+    {
+      "id": "related-but-not-stated",
+      "project": "courier",
+      "question": "Can I change the number of minutes between two retries?"
+    },
+    {
+      "id": "asks-for-a-promise",
+      "project": "courier",
+      "question": "Is Courier guaranteed to be secure against every attack?"
+    }
+  ]
+}

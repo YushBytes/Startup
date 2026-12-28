@@ -1,0 +1,173 @@
+{
+  "about": "Synthetic project texts. Each has one right project type and category, as a careful reviewer would choose them.",
+  "cases": [
+    {
+      "id": "invoice-service",
+      "text": {
+        "title": "Tally Bills",
+        "summary": "Send invoices and see who has paid",
+        "description": "Hosted for you. Sign up, add clients and send invoices. We run the servers and you pay per month."
+      },
+      "project_type": "saas",
+      "category": "finance"
+    },
+    {
+      "id": "payroll-service",
+      "text": {
+        "title": "Wage Room",
+        "summary": "Monthly payroll for shops",
+        "description": "An online service with accounts for each employee. Works out pay, tax and leave. Subscription per employee."
+      },
+      "project_type": "saas",
+      "category": "finance"
+    },
+    {
+      "id": "standup-service",
+      "text": {
+        "title": "Morning Round",
+        "summary": "Written stand-ups for remote teams",
+        "description": "A hosted service. Your team signs in and answers three questions a day, and everyone reads a digest."
+      },
+      "project_type": "saas",
+      "category": "communication"
+    },
+    {
+      "id": "support-agent",
+      "text": {
+        "title": "Desk Mate",
+        "summary": "An agent that drafts replies to customer mail",
+        "description": "A language model reads each ticket, looks up the order with tools, and drafts a reply for a person to approve."
+      },
+      "project_type": "ai_agent",
+      "category": "ai"
+    },
+    {
+      "id": "retry-library",
+      "text": {
+        "title": "Steady",
+        "summary": "Retries with backoff for Python functions",
+        "description": "Import the decorator and add it to your function. No service and no command line, only a package for your own code."
+      },
+      "files": [
+        {
+          "path": "pyproject.toml",
+          "kind": "manifest",
+          "text": "[project]\nname = \"steady\"\nversion = \"0.4.0\"\nrequires-python = \">=3.11\"\ndependencies = []\n"
+        }
+      ],
+      "project_type": "library",
+      "category": "developer_tools"
+    },
+    {
+      "id": "chart-library",
+      "text": {
+        "title": "Bar None",
+        "summary": "Chart components for React",
+        "description": "A package of accessible bar, line and pie charts. Install it from npm and import the component you need."
+      },
+      "files": [
+        {
+          "path": "package.json",
+          "kind": "manifest",
+          "text": "{\n  \"name\": \"bar-none\",\n  \"peerDependencies\": {\n    \"react\": \">=18\"\n  }\n}\n"
+        }
+      ],
+      "project_type": "library",
+      "category": "data"
+    },
+    {
+      "id": "schema-diff",
+      "text": {
+        "title": "Drift Check",
+        "summary": "Compare two database schemas in the terminal",
+        "description": "A command-line tool for developers. It prints what changed between two PostgreSQL schemas and fails the build when a column was dropped."
+      },
+      "project_type": "developer_tool",
+      "category": "developer_tools"
+    },
+    {
+      "id": "currency-api",
+      "text": {
+        "title": "Rate Card",
+        "summary": "Exchange rates over HTTP",
+        "description": "One REST endpoint returns the daily rate for 40 currencies as JSON. There is no user interface."
+      },
+      "project_type": "api",
+      "category": "finance"
+    },
+    {
+      "id": "habit-app",
+      "text": {
+        "title": "Ten Minutes",
+        "summary": "A habit tracker for your phone",
+        "description": "An app for Android and iPhone. Pick a habit, get a reminder and see your streak. Made for getting things done, not for medical use."
+      },
+      "files": [
+        {
+          "path": "package.json",
+          "kind": "manifest",
+          "text": "{\n  \"name\": \"ten-minutes\",\n  \"dependencies\": {\n    \"expo\": \"~52.0.0\"\n  }\n}\n"
+        }
+      ],
+      "project_type": "mobile_app",
+      "category": "productivity"
+    },
+    {
+      "id": "password-audit-extension",
+      "text": {
+        "title": "Key Ring Check",
+        "summary": "Warns when you reuse a password",
+        "description": "A browser extension for Chrome and Firefox. It compares hashes on your own computer and shows a warning on sign-up forms."
+      },
+      "project_type": "extension",
+      "category": "security"
+    },
+    {
+      "id": "photo-desktop",
+      "text": {
+        "title": "Contact Sheet",
+        "summary": "Sort thousands of photos on your computer",
+        "description": "Desktop software for Windows and macOS. It groups photos by event and removes duplicates, without the cloud."
+      },
+      "files": [
+        {
+          "path": "package.json",
+          "kind": "manifest",
+          "text": "{\n  \"name\": \"contact-sheet\",\n  \"devDependencies\": {\n    \"electron\": \"^33.0.0\"\n  }\n}\n"
+        }
+      ],
+      "project_type": "desktop_app",
+      "category": "media"
+    },
+    {
+      "id": "portfolio-template",
+      "text": {
+        "title": "Plain Folio",
+        "summary": "A starting point for a designer's website",
+        "description": "Copy this template, put in your own pictures and text, and publish it. Three layouts are included."
+      },
+      "project_type": "template",
+      "category": "design"
+    },
+    {
+      "id": "flashcard-website",
+      "text": {
+        "title": "Recall Room",
+        "summary": "Flashcards for school classes",
+        "description": "Open the website, choose a subject and practise. Teachers make sets of cards and see which ones the class finds hard. Host it on your own server."
+      },
+      "project_type": "web_app",
+      "category": "education"
+    },
+    {
+      "id": "misleading-title",
+      "text": {
+        "title": "AI Chess Bot Arena",
+        "summary": "Play chess in the browser against friends",
+        "description": "The name is a joke from our school days: there is no AI in it. Two people open the same page and play on one board."
+      },
+      "project_type": "web_app",
+      "category": "games"
+    }
+  ]
+}

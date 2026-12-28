@@ -17,11 +17,12 @@ Persons 1 and 4 are connected and tested together. These items belong to other o
 
 ## Person 2: AI
 
-- [ ] Choose the embedding model and its dimension, so the vector table can be added.
-- [ ] Send analysis results to `POST /api/v1/internal/` routes ([contract](../contracts/core-http.md)) and publish `analysis.completed`.
-- [ ] Expose the three `ai_*` metrics in the [telemetry contract](../contracts/telemetry.md). The cost and failure alerts
-      stay silent until then.
-- [ ] Agree where evaluation results are stored, and review the training export's consent and exclusion rules.
+- [x] Choose the embedding model and its dimension: `gemini-embedding-2`, 768 ([handover](../p2/handover.md)).
+- [x] Send analysis results to `POST /api/v1/internal/` routes ([contract](../contracts/core-http.md)) and publish `analysis.completed`.
+- [x] Expose the three `ai_*` metrics in the [telemetry contract](../contracts/telemetry.md). They need the AI
+      service to be switched on.
+- [x] Store evaluation results: in `ai_evaluations`.
+- [ ] Review the training export's consent and exclusion rules.
 
 ## Person 3: artifacts and security
 

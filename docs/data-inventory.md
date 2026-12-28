@@ -52,6 +52,9 @@ counsel**, along with the points at the end. A test fails if a table is missing 
 | `analysis_runs` | Internal | Which AI run read which version of a project | As long as the project's text |
 | `proposals` | Confidential | Text suggested by AI, its evidence, and who accepted it | As long as the project's text |
 | `clarification_questions` | Confidential | Questions by the AI and the developer's answers | As long as the project's text |
+| `ai_calls` | Internal | Cost, duration and outcome of AI requests, without their content | 90 days |
+| `rag_chunks` | Internal | Pieces of published project pages and their embeddings | Until the project is no longer public |
+| `ai_evaluations` | Internal | Scores of AI evaluation runs on synthetic data | Not deleted |
 | `project_collaborators` | Confidential | Who works on a project, and their role | Until removed or erasure |
 | `project_invitations` | Confidential | Open invitations | Until answered or withdrawn; expired ones until the next invitation for the project, or erasure |
 

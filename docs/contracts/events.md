@@ -1,6 +1,6 @@
 # Event contract
 
-Status: **in use by Persons 1 and 4, awaiting review by Persons 2 and 3.** The code is
+Status: **in use by Persons 1, 2 and 4, awaiting review by Person 3.** The code is
 `packages/event-contracts`; a test fails if this table and the code disagree.
 
 ## Envelope
@@ -39,6 +39,7 @@ Status: **in use by Persons 1 and 4, awaiting review by Persons 2 and 3.** The c
 | `project.invitation_created` | 1 | core-api | `ProjectInvitation` | Someone was invited |
 | `project.membership_changed` | 1 | core-api | `ProjectMembershipChanged` | Collaborator changed |
 | `project.status_changed` | 1 | core-api | `ProjectStatusChanged` | Lifecycle transition |
+| `analysis.requested` | 1 | core-api | `AnalysisRequested` | The team asked for AI suggestions |
 | `release.published` | 1 | core-api | `ReleasePublished` | Version became available |
 | `order.paid` | 1 | core-api | `OrderPaid` | Payment confirmed by the provider |
 | `order.refunded` | 1 | core-api | `OrderRefunded` | Full or partial refund confirmed |

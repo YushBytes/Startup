@@ -55,6 +55,5 @@ The [HTTP routes](http.md) run inside the core API: `core_api.app:create_app`. I
 
 ## Embeddings (Person 2)
 
-The `vector` extension is installed. The embeddings table waits for Person 2 to choose a model, because the column
-needs its dimension. Agreed so far: one table in this database, keyed by project, release and chunk, filled by a
-consumer of the same events, and rebuildable.
+One table in this database, `rag_chunks`, keyed by project, release and chunk. It is filled by a consumer of the same events
+and rebuilt with `ai-intelligence rag-rebuild`. The model is `gemini-embedding-2` with 768 dimensions. See [Person 2's handover](../p2/handover.md).

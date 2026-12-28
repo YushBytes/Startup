@@ -62,6 +62,27 @@ services:
       timeout: 3s
       retries: 12
 
+  # Off by default: docker compose --profile app --profile ai up -d --build --wait
+  ai:
+    <<: *app
+    profiles: [ai]
+    command: ["uvicorn", "ai_intelligence.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
+    stop_grace_period: 40s
+    environment:
+      APP_ENV: local
+      CORE_ADAPTER: core_api.platform_adapter:create
+      CORE_API_URL: http://api:8000
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-startup}:${POSTGRES_PASSWORD:-startup-local-only}@postgres:5432/${POSTGRES_DB:-startup}
+      # Without a key it starts, but analyses and answers wait.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8001/readyz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   prometheus:
     image: prom/prometheus:v3.1.0
     profiles: [observability]

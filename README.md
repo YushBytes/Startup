@@ -4,7 +4,7 @@ A marketplace where developers publish software and customers find, assess, buy 
 
 Four people own four parts of one platform. This repository currently holds **Person 4's** part: infrastructure,
 events, search, analytics, moderation operations, observability and governance. See
-[the plan](docs/p4/plan.md) for what is built.
+[the handover](docs/p4/handover.md) for what is built, what was measured, and what it still needs from others.
 
 ## Set up
 
@@ -15,6 +15,12 @@ cp .env.example .env
 uv sync --all-packages
 docker compose up -d --wait postgres
 uv run alembic upgrade head
+```
+
+To run the whole system in containers, with the API, worker, Prometheus and Grafana:
+
+```bash
+docker compose --profile app --profile observability up -d --build --wait
 ```
 
 ## Check your change
@@ -30,9 +36,13 @@ Tests create and drop their own `startup_test_*` databases. They do not touch yo
 | Path | Contents |
 | --- | --- |
 | `packages/event-contracts` | Event envelope and catalogue ([contract](docs/contracts/events.md)) |
-| `packages/common-utils` | Configuration and database conventions |
+| `packages/common-utils` | Settings, database, logging, tracing and HTTP conventions |
+| `packages/platform-ops` | Events worker, search, moderation, notifications, analytics, governance |
+| `infrastructure`, `scripts` | Image, monitoring, backups |
 | `migrations` | One Alembic history for the whole platform |
+| `docs/contracts` | What the four modules expect from each other |
 | `docs/adr` | Decisions and the reasons for them |
+| `docs/runbooks`, `docs/deployment.md` | Operating the platform |
 
 ## Working rules
 

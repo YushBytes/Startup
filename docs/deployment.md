@@ -1,0 +1,55 @@
+# Deployment
+
+The team has not chosen a host yet. This guide covers what any host must provide. `docker-compose.yml` runs the same image
+locally: `docker compose --profile app --profile observability up -d --build --wait`.
+
+| Local address | Service |
+| --- | --- |
+| http://127.0.0.1:58000/docs | API |
+| http://127.0.0.1:59090/alerts | Prometheus |
+| http://127.0.0.1:53000 | Grafana, user `admin`, password `startup-local-only` |
+
+## What runs
+
+One image with three roles: the API (default command), `platform-ops worker`, and `alembic upgrade head`. Run at least one
+worker. More workers share the load safely.
+
+## Environments
+
+| | local | test | staging | production |
+| --- | --- | --- | --- | --- |
+| Data | Synthetic | Created and dropped by tests | Synthetic | Real |
+| Secrets | `.env` placeholders | Placeholders | Secret manager | Secret manager, different values |
+| Refuses `local-only` secrets | No | No | Yes | Yes |
+
+## Settings
+
+Required in staging and production: `APP_ENV`, `DATABASE_URL`, `CORE_ADAPTER`, `PUBLIC_BASE_URL` (https) and
+`ANALYTICS_PSEUDONYM_KEY`. Email needs `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `EMAIL_FROM`. Optional: `LOG_LEVEL`,
+`OTLP_ENDPOINT`, `SEARCH_RANKING`, `WORKER_THREADS`, `WORKER_METRICS_PORT`.
+
+Rotate a secret by creating the new one, deploying it, checking it, then revoking the old one. Do not rotate
+`ANALYTICS_PSEUDONYM_KEY` as routine: it breaks the link between past and future activity, and erasure could no longer find
+the older activity.
+
+## The host must provide
+
+- PostgreSQL 17 with `pgvector` and `pg_trgm`, encrypted storage, and daily backups kept apart from the database.
+- TLS, request size limits and rate limits in front of the API. `POST /api/v1/analytics/events` accepts anonymous callers,
+  so it needs a limit per address.
+- **`/metrics` must not be reachable from the internet**, nor the worker's port 9100.
+
+## Release
+
+1. Merge to `main` with CI passing.
+2. Push a version tag, for example `v0.2.0`. The release workflow builds the image, scans it, and publishes it to the GitHub
+   container registry with an SBOM.
+3. In staging: run the migration, deploy the workers, then the API. Check `/readyz` and the dashboard.
+4. Repeat in production.
+
+Migrations must work with the previous version of the code still running. Add first, deploy, and remove only in a later
+release. That is what makes rolling back safe.
+
+## Roll back
+
+Deploy the previous image tag. Leave the schema as it is. See [the runbook](runbooks/deployment-failure.md).

@@ -15,6 +15,8 @@ class Settings(BaseSettings):
 
     app_env: Literal["local", "test", "staging", "production"] = "local"
     database_url: SecretStr = Field(description="SQLAlchemy URL, postgresql+psycopg://...")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    otlp_endpoint: str | None = Field(default=None, description="OTLP/HTTP traces URL. Unset: no export")
 
     @property
     def is_shared(self) -> bool:
@@ -26,8 +28,7 @@ class Settings(BaseSettings):
             weak = [
                 name
                 for name in type(self).model_fields
-                if isinstance(value := getattr(self, name), SecretStr)
-                and LOCAL_MARKER in value.get_secret_value()
+                if isinstance(value := getattr(self, name), SecretStr) and LOCAL_MARKER in value.get_secret_value()
             ]
             if weak:
                 raise ValueError(f"local-only secrets are not allowed in {self.app_env}: {', '.join(weak)}")

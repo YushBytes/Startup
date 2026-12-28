@@ -47,6 +47,7 @@ _SPECS = [
     # Person 4
     EventSpec("notification.email_requested", 1, Producer.PLATFORM, p.NotificationRef, "Email is due"),
     EventSpec("moderation.case_decided", 1, Producer.PLATFORM, p.ModerationDecided, "Case decided"),
+    EventSpec("moderation.appeal_decided", 1, Producer.PLATFORM, p.AppealDecided, "Appeal decided"),
     EventSpec("user.data_erased", 1, Producer.PLATFORM, p.ErasureCompleted, "A module finished erasure"),
 ]
 

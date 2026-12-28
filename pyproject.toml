@@ -3,12 +3,11 @@ name = "startup"
 version = "0.1.0"
 description = "Software marketplace platform (workspace root)"
 requires-python = ">=3.13"
-dependencies = ["common-utils", "event-contracts"]
+dependencies = ["alembic>=1.14", "common-utils", "event-contracts", "platform-ops"]
 
 [dependency-groups]
 dev = [
-    "alembic>=1.14",
-    "httpx>=0.28",
+    "httpx2",
     "mypy>=1.14",
     "pip-audit>=2.8",
     "pytest>=8.3",
@@ -25,9 +24,10 @@ members = ["packages/*"]
 [tool.uv.sources]
 common-utils = { workspace = true }
 event-contracts = { workspace = true }
+platform-ops = { workspace = true }
 
 [tool.ruff]
-line-length = 110
+line-length = 120
 target-version = "py313"
 
 [tool.ruff.lint]
@@ -36,12 +36,17 @@ select = ["E", "F", "W", "I", "UP", "B", "S", "SIM", "RUF", "T20", "DTZ"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "S603", "S607", "T20"]
 "migrations/**" = ["E501"]
+# This SQL is assembled from constants in the same file. Request values are always bound parameters.
+"packages/platform-ops/src/platform_ops/analytics.py" = ["S608"]
+"packages/platform-ops/src/platform_ops/governance.py" = ["S608"]
 
 [tool.mypy]
 strict = true
-packages = ["event_contracts", "common_utils"]
+packages = ["event_contracts", "common_utils", "platform_ops"]
 
 [tool.pytest.ini_options]
+norecursedirs = ["tests/load"]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-ra --strict-markers -n 4 --dist loadfile"
 filterwarnings = ["error"]

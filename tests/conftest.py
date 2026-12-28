@@ -4,8 +4,15 @@ from collections.abc import Iterator
 import pytest
 from alembic import command
 from alembic.config import Config
-from common_utils.db import make_engine
+from common_utils.db import Base, make_engine
+from common_utils.web import install
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from platform_ops.analytics import Pseudonymizer
+from platform_ops.api import Context, mount
 from sqlalchemy import Engine, create_engine, make_url, text
+
+from tests.fakes import FakeCore
 
 ADMIN_URL = os.environ.get(
     "TEST_ADMIN_DATABASE_URL", "postgresql+psycopg://startup:startup-local-only@127.0.0.1:55432/startup"
@@ -35,3 +42,27 @@ def engine(alembic_config: Config) -> Iterator[Engine]:
     engine = make_engine(TEST_URL, pool_size=20)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture
+def db(engine: Engine) -> Iterator[Engine]:
+    """An empty database. Tests commit for real, because workers use their own connections."""
+    yield engine
+    tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL app.audit_maintenance = 'on'"))
+        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture
+def core() -> FakeCore:
+    return FakeCore()
+
+
+@pytest.fixture
+def client(db: Engine, core: FakeCore) -> Iterator[TestClient]:
+    app = FastAPI()
+    install(app)
+    mount(app, Context(db, core, Pseudonymizer(b"test")))
+    with TestClient(app) as test_client:
+        yield test_client

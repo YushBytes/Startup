@@ -51,4 +51,5 @@ Status: **proposed by Person 4, awaiting review by Persons 1, 2 and 3.** The cod
 | `compatibility.checked` | 1 | artifact-processing | `CompatibilityChecked` | Verdict returned |
 | `notification.email_requested` | 1 | platform-ops | `NotificationRef` | Email is due |
 | `moderation.case_decided` | 1 | platform-ops | `ModerationDecided` | Case decided |
+| `moderation.appeal_decided` | 1 | platform-ops | `AppealDecided` | Appeal decided |
 | `user.data_erased` | 1 | platform-ops | `ErasureCompleted` | A module finished erasure |

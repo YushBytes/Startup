@@ -1,0 +1,121 @@
+# Thresholds are starting points. Adjust them once there is real traffic (docs/slo.md).
+groups:
+  - name: platform
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.job }} is not answering"
+          runbook: docs/runbooks/deployment-failure.md
+
+      - alert: ApiErrors
+        expr: >
+          sum(rate(http_requests_total{status=~"5.."}[10m]))
+          / sum(rate(http_requests_total[10m])) > 0.02
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests fail"
+          runbook: docs/runbooks/deployment-failure.md
+
+      - alert: ApiSlow
+        expr: histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[10m]))) > 1
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.route }} takes {{ $value | humanizeDuration }} at p95"
+          runbook: docs/runbooks/database-failure.md
+
+      - alert: AccessDeniedSpike
+        expr: sum(increase(http_requests_total{status=~"401|403|429"}[10m])) > 300
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $value | humanize }} requests were refused in 10 minutes"
+          runbook: docs/runbooks/access-abuse.md
+
+      - alert: DatabaseDown
+        expr: database_up == 0
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: The worker cannot query PostgreSQL
+          runbook: docs/runbooks/database-failure.md
+
+      - alert: DatabaseConnectionsHigh
+        expr: database_connections_ratio > 0.8
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of database connections are in use"
+          runbook: docs/runbooks/database-failure.md
+
+      - alert: OutboxStalled
+        expr: outbox_undispatched_events > 100
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $value }} events are waiting for the relay"
+          runbook: docs/runbooks/queue-backlog.md
+
+      - alert: QueueBacklog
+        expr: event_queue_oldest_seconds > 300
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.consumer }} is {{ $value | humanizeDuration }} behind"
+          runbook: docs/runbooks/queue-backlog.md
+
+      - alert: DeadDeliveries
+        expr: event_queue_depth{status="dead"} > 0
+        for: 1m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.consumer }} has {{ $value }} dead deliveries"
+          runbook: docs/runbooks/queue-backlog.md
+
+      - alert: TaskOverdue
+        expr: >
+          time() - periodic_task_last_success_seconds{task="retention"} > 2 * 86400
+          or time() - periodic_task_last_success_seconds{task!="retention"} > 3 * 3600
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.task }} last succeeded {{ $value | humanizeDuration }} ago"
+          runbook: docs/runbooks/queue-backlog.md
+
+      - alert: DataQuality
+        expr: data_quality_violations > 0
+        for: 30m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.check }}: {{ $value }} violations"
+          runbook: docs/runbooks/data-quality.md
+
+  # These stay silent until Persons 2 and 3 publish the metrics named in docs/contracts/telemetry.md.
+  - name: other-owners
+    rules:
+      - alert: AiSpendHigh
+        expr: sum(increase(ai_cost_usd_total[1d])) > 20
+        labels: { severity: ticket }
+        annotations:
+          summary: "AI providers cost ${{ $value | humanize }} in a day"
+          runbook: docs/runbooks/provider-outage.md
+
+      - alert: AiProviderFailing
+        expr: >
+          sum by (provider) (rate(ai_requests_total{outcome="error"}[10m]))
+          / sum by (provider) (rate(ai_requests_total[10m])) > 0.2
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.provider }} fails {{ $value | humanizePercentage }} of calls"
+          runbook: docs/runbooks/provider-outage.md
+
+      - alert: ScannerStale
+        expr: time() - scanner_database_updated_seconds > 2 * 86400
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.scanner }} uses signatures that are {{ $value | humanizeDuration }} old"
+          runbook: docs/runbooks/malicious-upload.md

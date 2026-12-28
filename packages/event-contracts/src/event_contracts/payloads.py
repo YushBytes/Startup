@@ -126,6 +126,10 @@ class CompatibilityChecked(Payload):
     verdict: Literal["compatible", "likely_compatible", "incompatible", "unknown"]
 
 
+class AnalysisRequested(Payload):
+    project_id: UUID
+
+
 class AnalysisCompleted(Payload):
     run_id: UUID
     project_id: UUID

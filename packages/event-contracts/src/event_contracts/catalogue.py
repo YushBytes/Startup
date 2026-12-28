@@ -32,6 +32,7 @@ _SPECS = [
     EventSpec("project.invitation_created", 1, Producer.CORE, p.ProjectInvitation, "Someone was invited"),
     EventSpec("project.membership_changed", 1, Producer.CORE, p.ProjectMembershipChanged, "Collaborator changed"),
     EventSpec("project.status_changed", 1, Producer.CORE, p.ProjectStatusChanged, "Lifecycle transition"),
+    EventSpec("analysis.requested", 1, Producer.CORE, p.AnalysisRequested, "The team asked for AI suggestions"),
     EventSpec("release.published", 1, Producer.CORE, p.ReleasePublished, "Version became available"),
     EventSpec("order.paid", 1, Producer.CORE, p.OrderPaid, "Payment confirmed by the provider"),
     EventSpec("order.refunded", 1, Producer.CORE, p.OrderRefunded, "Full or partial refund confirmed"),

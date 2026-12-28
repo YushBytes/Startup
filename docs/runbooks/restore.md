@@ -13,6 +13,8 @@ less loss, use a managed PostgreSQL with point-in-time recovery.
    `SELECT user_id FROM erasure_requests WHERE completed_at > 'BACKUP TIME'`. Otherwise use Person 1's records. Person 1
    publishes `user.deletion_requested` for each.
 7. `uv run platform-ops search-rebuild`, then start the workers and the API.
-8. Compare orders since the backup with the payment provider. Person 1 owns this.
+8. Compare orders since the backup with the payment provider. Person 1 owns this. Orders placed after the backup are gone here, but the
+   money was paid: they are in the provider's list of payments, and their late messages appear as `unknown_order` in
+   `GET /api/v1/admin/payment-problems`. Refund them, or ask the buyer to order again. Record payouts made since the backup again, too.
 
 **Practise monthly:** `bash scripts/restore-drill.sh`. CI also runs it on every change.

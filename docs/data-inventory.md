@@ -1,6 +1,6 @@
 # Data inventory
 
-What Person 4's module stores. Retention periods are proposals: **the founders must confirm them with qualified
+What Person 4's and Person 1's modules store. Retention periods are proposals: **the founders must confirm them with qualified
 counsel**, along with the points at the end. A test fails if a table is missing here or a period differs from the code.
 
 | Table | Class | Contents and purpose | Kept |
@@ -24,9 +24,39 @@ counsel**, along with the points at the end. A test fails if a table is missing 
 | `audit_log` | Confidential | Sensitive actions; append-only | 2555 days |
 | `legal_holds` | Confidential | Who is on hold and the case reference | Not deleted |
 | `erasure_requests` | Internal | Proof of erasure; former account ID | Not deleted |
+| `users` | Personal | Email, password hash, role, status | Until erasure; the empty row stays, because the audit log refers to it |
+| `user_tokens` | Credentials | Hashes of sessions and single-use links; a new email address, authenticator secret (encrypted) or GitHub check value while it is being set up. Random device tokens, which say nothing about the device | Until used, or cleared at the next sign-in after it expires. Device tokens: 90 days |
+| `mfa_factors` | Credentials | Encrypted authenticator secret | Until turned off, reset or erasure |
+| `mfa_recovery_codes` | Credentials | Hashes of unused recovery codes | Until used, replaced or erasure |
+| `account_suspensions` | Confidential | Which moderation decision suspended an account, and whether it was undone; IDs and states only | Not deleted, like `moderation_decisions` |
+| `rate_limits` | Internal | Counts of attempts, under a keyed hash of the network address, email or account | Cleared at the next sign-in after the window ends, which is at most a day |
+| `github_links` | Credentials | GitHub ID, login, encrypted token | Until unlinked or erasure |
+| `developer_profiles` | Public | Username, name, headline, bio, links | Until erasure |
+| `developer_verifications` | Confidential | Who verified a developer, how, the checked link and the evidence | Link and evidence until erasure |
+| `projects` | Public once published, confidential before | Owner, address, text, status and settings | The text until the owner's erasure, or until the last collaborator leaves if that is later. The row stays with an ID that leads to an empty account |
+| `submissions` | Confidential | What was sent for review, the reviewer, the decision, the note and what was checked | Text, note and evidence as long as the project's text. The row is not deleted |
+| `artifact_reports` | Internal | Checksums and check results of files from Person 3; no file contents | Not deleted |
+| `releases` | Public once published | Versions: label, notes, file, declared systems and licences | Notes as long as the project's text. The row is not deleted, because customers keep what they bought |
+| `offers` | Public once active | Prices and licence terms | Text as long as the project's text. The row is not deleted |
+| `project_restrictions` | Confidential | Which moderation decision took a project or version down; IDs and states only | Not deleted, like `moderation_decisions` |
+| `orders` | Confidential | Buyer, status, total, the provider's references; no card details | Not deleted: business records. The buyer's ID leads to an empty account after erasure |
+| `order_items` | Confidential | What was bought, from whom, and the terms at that moment | Not deleted, and cannot be changed |
+| `payment_events` | Confidential | IDs, amount and outcome of each message from the provider; not the message itself | Not deleted |
+| `seller_ledger` | Confidential | What sellers are owed, and the commission | Not deleted, and cannot be changed |
+| `entitlements` | Confidential | Who may download which versions, and why it ended | Not deleted: business records |
+| `downloads` | Personal | Who was allowed to get which file, and when | Not deleted, as evidence for disputes. The user's ID leads to an empty account after erasure |
+| `refunds` | Personal, confidential | The buyer's reason, the answer, status and amount | The reason until the buyer's erasure. The row is not deleted |
+| `refund_items` | Confidential | How much of which item goes back | Not deleted |
+| `disputes` | Confidential | The provider's reference, amount and result | Not deleted |
+| `payouts` | Confidential | Transfers to sellers, with the provider's reference | Not deleted |
+| `analysis_runs` | Internal | Which AI run read which version of a project | As long as the project's text |
+| `proposals` | Confidential | Text suggested by AI, its evidence, and who accepted it | As long as the project's text |
+| `clarification_questions` | Confidential | Questions by the AI and the developer's answers | As long as the project's text |
+| `project_collaborators` | Confidential | Who works on a project, and their role | Until removed or erasure |
+| `project_invitations` | Confidential | Open invitations | Until answered or withdrawn; expired ones until the next invitation for the project, or erasure |
 
-Never stored here: passwords, tokens, card data, source code, email addresses (read from Person 1 when sending), IP
-addresses or device fingerprints. The one exception is the contact a takedown claimant provides.
+Never stored: readable passwords or session tokens, card data, source code, device fingerprints, or readable IP
+addresses (see `rate_limits`). Email addresses are in `users`, and in `user_tokens` while a change waits for its link; Person 4's module reads them when sending. The one exception is the contact a takedown claimant provides.
 
 ## Rights and holds
 

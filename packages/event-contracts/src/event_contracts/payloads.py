@@ -24,6 +24,7 @@ ProjectStatus = Literal[
     "suspended",
     "archived",
 ]
+CollaboratorRole = Literal["editor", "viewer"]
 Outcome = Literal["passed", "failed", "error"]
 TargetType = Literal["project", "release", "review", "user"]
 ModerationAction = Literal[
@@ -48,6 +49,18 @@ class UserStatusChanged(Payload):
 class ProjectRef(Payload):
     project_id: UUID
     owner_id: UUID
+
+
+class ProjectInvitation(ProjectRef):
+    invitation_id: UUID
+    user_id: UUID
+
+
+class ProjectMembershipChanged(ProjectRef):
+    """The person's role from now on. None: they no longer work on the project."""
+
+    user_id: UUID
+    role: CollaboratorRole | None
 
 
 class ProjectStatusChanged(ProjectRef):

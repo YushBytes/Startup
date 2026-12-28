@@ -1,0 +1,26 @@
+[project]
+name = "core-api"
+version = "0.1.0"
+description = "Accounts, sign-in, roles and developer profiles"
+requires-python = ">=3.13"
+dependencies = [
+    "common-utils",
+    "cryptography>=44",
+    "event-contracts",
+    "httpx2>=2.18",
+    "platform-ops",
+    "pydantic[email]>=2.10",
+    "pyotp>=2.12",
+]
+
+[project.scripts]
+core-api = "core_api.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+common-utils = { workspace = true }
+event-contracts = { workspace = true }
+platform-ops = { workspace = true }

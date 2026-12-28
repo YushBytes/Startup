@@ -6,7 +6,7 @@ always do, because repeat purchases and refunds cannot be counted without it. De
 
 import hashlib
 import hmac
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -416,8 +416,8 @@ QUALITY_CHECKS: dict[str, str] = {
 }
 
 
-def check_quality(session: Session) -> dict[str, int]:
-    results = {name: int(session.scalar(text(sql)) or 0) for name, sql in QUALITY_CHECKS.items()}
+def check_quality(session: Session, checks: Mapping[str, str] = QUALITY_CHECKS) -> dict[str, int]:
+    results = {name: int(session.scalar(text(sql)) or 0) for name, sql in checks.items()}
     for name, violations in results.items():
         values = {"violations": violations, "checked_at": func.now()}
         session.execute(

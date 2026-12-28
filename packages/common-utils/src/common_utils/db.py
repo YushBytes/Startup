@@ -19,11 +19,16 @@ class Base(DeclarativeBase):
     type_annotation_map = {datetime: DateTime(timezone=True)}  # noqa: RUF012
 
 
-def make_engine(url: str, *, pool_size: int = 10) -> Engine:
+def make_engine(url: str, *, pool_size: int = 10, statement_seconds: int = 0) -> Engine:
+    """`statement_seconds` ends a query, or its wait for a lock, after that time. 0: as the server is set."""
+    limit = f" -c statement_timeout={statement_seconds * 1000}" if statement_seconds else ""
     return create_engine(
         url,
         pool_pre_ping=True,
         hide_parameters=True,  # bound values would otherwise appear in error messages and logs
         pool_size=pool_size,
-        connect_args={"options": "-c timezone=UTC", "connect_timeout": 5},
+        connect_args={
+            "options": f"-c timezone=UTC{limit}",
+            "connect_timeout": 5,
+        },
     )

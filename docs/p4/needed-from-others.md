@@ -13,7 +13,7 @@ The platform side is ready to connect. These items belong to other owners, so th
 
 Blocks sign-in, real search results and staging.
 
-- [ ] Implement the [`CorePlatform` adapter](../contracts/core-platform.md): six methods, then set `CORE_ADAPTER`.
+- [ ] Implement the [`CorePlatform` adapter](../contracts/core-platform.md): six methods (all but `release_audience` are proposed), then set `CORE_ADAPTER`.
 - [ ] Publish the 12 `core-api` events through the outbox, in the same transaction as each change.
 - [ ] Record account, project, payout, revocation and override actions with `audit.record`.
 - [ ] Apply `moderation.case_decided`, and reverse it when `moderation.appeal_decided` overturns it. This module records

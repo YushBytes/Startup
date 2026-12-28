@@ -8,6 +8,7 @@ x-app: &app
   profiles: [app]
   environment:
     APP_ENV: local
+    CORE_ADAPTER: core_api.platform_adapter:create
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-startup}:${POSTGRES_PASSWORD:-startup-local-only}@postgres:5432/${POSTGRES_DB:-startup}
   read_only: true
   tmpfs: [/tmp]

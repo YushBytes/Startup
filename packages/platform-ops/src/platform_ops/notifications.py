@@ -5,6 +5,7 @@ with its own retries, so a mail outage delays email and nothing else.
 """
 
 import smtplib
+import ssl
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -97,6 +98,15 @@ def compose(session: Session, core: CorePlatform, event: EventEnvelope) -> tuple
                 return None
             subject, body = _PROJECT_STATUS[status.to_status]
             return [status.owner_id], Message("projects", subject, body, f"/projects/{status.project_id}")
+        case "project.invitation_created":
+            invited = parse_payload(event, p.ProjectInvitation)
+            message = Message(
+                "projects",
+                "You were invited to a project",
+                "A developer asked you to work on their project. See who it is before you accept or decline.",
+                "/invitations",
+            )
+            return [invited.user_id], message
         case "release.published":
             release = parse_payload(event, p.ReleasePublished)
             message = Message(
@@ -183,6 +193,7 @@ def notify(session: Session, core: CorePlatform, event: EventEnvelope) -> None:
 def notifier(core: CorePlatform) -> Consumer:
     types = frozenset(
         {
+            "project.invitation_created",
             "project.status_changed",
             "release.published",
             "order.paid",
@@ -191,7 +202,24 @@ def notifier(core: CorePlatform) -> Consumer:
             "moderation.appeal_decided",
         }
     )
-    return Consumer("notifications", types, lambda session, event: notify(session, core, event))
+
+    def handle(session: Session, event: EventEnvelope) -> None:
+        if not _announced_when_applied(event):
+            notify(session, core, event)
+
+    return Consumer("notifications", types, handle)
+
+
+def _announced_when_applied(event: EventEnvelope) -> bool:
+    """Person 1's consumer calls `notify` for these in the transaction that carries the decision out. Before that,
+    saying that something is suspended would be wrong."""
+    match event.event_type:
+        case "moderation.case_decided":
+            return parse_payload(event, p.ModerationDecided).target_type != "review"
+        case "moderation.appeal_decided":
+            appeal = parse_payload(event, p.AppealDecided)
+            return appeal.target_type != "review" and appeal.outcome == "overturned"
+    return False
 
 
 # --- email ------------------------------------------------------------------------------------------------------------
@@ -216,7 +244,8 @@ class SmtpSender:
     def send(self, message: EmailMessage) -> None:
         with smtplib.SMTP(self.host, self.port, timeout=10) as smtp:
             if self.starttls:
-                smtp.starttls()
+                # Without a context, smtplib accepts any certificate, and account emails carry reset links.
+                smtp.starttls(context=ssl.create_default_context())
             if self.username and self.password:
                 smtp.login(self.username, self.password)
             try:

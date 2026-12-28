@@ -18,10 +18,18 @@ class Action(StrEnum):
     # Recorded by Person 1's services
     ACCOUNT_STATUS_CHANGED = "account.status_changed"
     ACCOUNT_ROLES_CHANGED = "account.roles_changed"
+    ACCOUNT_PASSWORD_CHANGED = "account.password_changed"  # noqa: S105
+    ACCOUNT_EMAIL_CHANGED = "account.email_changed"
+    ACCOUNT_MFA_CHANGED = "account.mfa_changed"
+    ACCOUNT_GITHUB_CHANGED = "account.github_changed"
+    DEVELOPER_VERIFICATION_CHANGED = "developer.verification_changed"
+    PROJECT_TEAM_CHANGED = "project.team_changed"
     PROJECT_DECIDED = "project.decided"
+    RELEASE_CHANGED = "release.changed"
     PAYOUT_CHANGED = "payout.changed"
     ACCESS_REVOKED = "access.revoked"
     ADMIN_OVERRIDE = "admin.override"
+    FILE_OPENED = "file.opened"
     # Recorded by this module
     CASE_ASSIGNED = "moderation.case_assigned"
     CASE_DECIDED = "moderation.case_decided"

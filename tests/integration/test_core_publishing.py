@@ -429,6 +429,20 @@ def test_ai_proposals_reach_the_project_only_when_accepted(world: World, dev: Pe
     assert seen["answers"][0]["answer"] == "3.12 and 3.13"
 
 
+def test_the_team_can_ask_for_an_analysis(world: World, dev: Person, db: Engine) -> None:
+    project_id = world.draft(dev)
+    url = f"/projects/{project_id}/analysis"
+    assert dev.post(url, expect=403)["code"] == "ai_not_allowed"
+    dev.call("PATCH", f"/projects/{project_id}", {"ai_allowed": True})
+    world.person("eve").post(url, expect=404)
+    for _ in range(20):
+        dev.post(url, expect=202)
+    dev.post(url, expect=429)
+    with db.connect() as conn:
+        asked = conn.scalar(text("SELECT count(*) FROM outbox_events WHERE event_type = 'analysis.requested'"))
+    assert asked == 20
+
+
 def test_stale_ai_results_are_refused_or_superseded(world: World, dev: Person) -> None:
     project_id = world.draft(dev, ai_allowed=True)
     path, url = f"/projects/{project_id}", f"/projects/{project_id}/analysis"

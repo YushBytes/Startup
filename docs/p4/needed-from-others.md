@@ -1,6 +1,6 @@
 # What Person 4 needs from others
 
-The platform side is ready to connect. These items belong to other owners, so they were not built here.
+Persons 1 and 4 are connected and tested together. These items belong to other owners, so they were not built here.
 
 ## Everyone
 
@@ -11,27 +11,21 @@ The platform side is ready to connect. These items belong to other owners, so th
 
 ## Person 1: core API
 
-Blocks sign-in, real search results and staging.
-
-- [ ] Implement the [`CorePlatform` adapter](../contracts/core-platform.md): six methods (all but `release_audience` are proposed), then set `CORE_ADAPTER`.
-- [ ] Publish the 12 `core-api` events through the outbox, in the same transaction as each change.
-- [ ] Record account, project, payout, revocation and override actions with `audit.record`.
-- [ ] Apply `moderation.case_decided`, and reverse it when `moderation.appeal_decided` overturns it. This module records
-      decisions; it does not change projects or accounts.
-- [ ] Send password-reset and verification emails directly. Their links must never travel as events.
-- [ ] Delete the account only after every module has reported `user.data_erased`.
-- [ ] Reconcile orders with the payment provider, and confirm the [metric formulas](../contracts/metrics.md).
+- [x] The adapter, the events, the audit records, moderation decisions, account emails and erasure. Person 4 reviewed them, and the
+      whole flow passes on the container image: `uv run python -m tests.walkthrough IMAGE`.
+- [ ] Connect the payment provider, once the founders choose one ([orders](../p1/orders.md)). Until then only free offers can be ordered.
 
 ## Person 2: AI
 
 - [ ] Choose the embedding model and its dimension, so the vector table can be added.
-- [ ] Publish `analysis.completed`.
+- [ ] Send analysis results to `POST /api/v1/internal/` routes ([contract](../contracts/core-http.md)) and publish `analysis.completed`.
 - [ ] Expose the three `ai_*` metrics in the [telemetry contract](../contracts/telemetry.md). The cost and failure alerts
       stay silent until then.
 - [ ] Agree where evaluation results are stored, and review the training export's consent and exclusion rules.
 
 ## Person 3: artifacts and security
 
+- [ ] Report scans, and ask before every upload and download ([contract](../contracts/core-http.md), [rules](../p1/access.md)).
 - [ ] Publish the five `artifact-processing` events: upload, scan, build, download and compatibility check.
 - [ ] Expose the two `scanner_*` metrics in the [telemetry contract](../contracts/telemetry.md). The stale-scanner alert
       stays silent until then.
@@ -40,10 +34,11 @@ Blocks sign-in, real search results and staging.
 
 ## Repository administrator
 
-- [ ] Protect `main`: require a pull request, one review, and the `check`, `security` and `stack` jobs.
+- [ ] Protect `main`: require a pull request, one review, and the `check`, `security`, `stack` and `image` jobs.
 - [ ] Decide whether the repository should be public. The engineering pack is marked "Internal".
 
 ## Founders
 
-- [ ] Choose hosting, the email provider and where alerts are sent.
+- [ ] Choose a server and domain, an email provider, and who receives alerts. The [setup](../deployment.md) is ready for them.
+- [ ] Choose the payment provider, commission, and refund and payout rules.
 - [ ] Confirm retention periods and the legal questions in the [data inventory](../data-inventory.md) with counsel.

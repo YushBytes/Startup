@@ -1,6 +1,7 @@
 # Deployment
 
-The team has not chosen a host yet. This guide covers what any host must provide. `docker-compose.yml` runs the same image
+The team has not chosen a host yet. [`infrastructure/deployment/compose.yml`](../infrastructure/deployment/compose.yml) runs
+everything on any Linux server with Docker, and CI tests it. `docker-compose.yml` runs the same image
 locally: `docker compose --profile app --profile observability up -d --build --wait`.
 
 | Local address | Service |
@@ -45,6 +46,8 @@ the older activity.
 
 ## Two database roles
 
+The server setup above does this by itself. For a managed PostgreSQL, do it by hand.
+
 Let only the migration use the owner of the database. The API and worker need no right to change tables, and without it nobody who
 takes them over can switch off the protection of the ledger and the audit log. As the owner, before the first migration:
 
@@ -58,7 +61,28 @@ This covers tables that the same owner makes later. For a database that already 
 `ALL TABLES IN SCHEMA public` and `ALL SEQUENCES IN SCHEMA public`. A backup does not contain the role: create it before you restore.
 `uv run python -m tests.walkthrough IMAGE` runs the whole flow this way.
 
-## The host must provide
+## Set up a server
+
+1. Point the domain at the server, install Docker, and clone the repository.
+2. `bash scripts/production-env.sh staging api.staging.example.com > .env.production`, then `chmod 600 .env.production`. Fill in the
+   image, email and alert settings. Keep a copy of the secrets in a password manager.
+3. Put `fullchain.pem` and `privkey.pem` in the `CERTIFICATES` folder, for example with
+   `certbot certonly --standalone -d api.staging.example.com`. Copy each renewal there and reload with
+   `docker compose -f infrastructure/deployment/compose.yml --env-file .env.production exec proxy nginx -s reload`.
+4. Start, and later update, with
+   `docker compose -f infrastructure/deployment/compose.yml --env-file .env.production up -d --wait`.
+5. Appoint the first administrator, with `exec api core-api set-role ...` as above.
+6. Back up daily from cron, then copy the file to storage elsewhere:
+   `COMPOSE_FILE=infrastructure/deployment/compose.yml COMPOSE_ENV_FILES=.env.production bash scripts/backup.sh`
+7. Send a test alert: `exec alertmanager amtool --alertmanager.url=http://localhost:9093 alert add Test severity=page`.
+
+It already covers TLS, size and rate limits, private `/metrics` and `/api/v1/internal/`, the second database role,
+`FORWARDED_ALLOW_IPS`, and alerts by email. Services of Persons 2 and 3 on the same server join the `inside` network and call
+`http://api:8000`. Open Grafana through a tunnel: `ssh -L 53000:127.0.0.1:53000 SERVER`.
+
+`bash scripts/test-deployment.sh IMAGE` tries all of this on your computer.
+
+## Another kind of host must provide
 
 - PostgreSQL 17 with `pgvector` and `pg_trgm`, encrypted storage, and daily backups kept apart from the database.
 - TLS, request size limits (1 MB is plenty: files do not go through this API) and rate limits in front of the API. `POST /api/v1/analytics/events` accepts anonymous callers,

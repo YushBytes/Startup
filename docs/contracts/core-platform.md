@@ -1,8 +1,7 @@
 # What Person 1 provides, and what they get
 
-Status: **proposed. Person 1 implements the account and catalogue methods** in `core_api.platform_adapter`, awaiting review by Person 4.
-`release_audience` is empty until something can be bought. The interface is `CorePlatform` in
-`packages/platform-ops/src/platform_ops/ports.py`. `tests/fakes.py` shows an example, but its login is for tests only.
+Status: **in use.** The interface is `CorePlatform` in `packages/platform-ops/src/platform_ops/ports.py`. Person 1 implements it
+in `core_api.platform_adapter`. `tests/fakes.py` is a stand-in for testing Person 4's module alone.
 
 ## Person 1 implements
 
@@ -19,10 +18,12 @@ Point `CORE_ADAPTER` at a factory, for example `core_api.platform_adapter:create
 An adapter may also have `consumers()`. The worker runs what it returns beside its own consumers. Person 1 uses it to finish
 erasing accounts and to carry out `suspend_user`, `suspend_project`, `revoke_access` and `request_changes` decisions and overturned appeals.
 
-**Proposed, for Person 4 to agree:** the `notifications` consumer no longer announces decisions about people, projects and
-versions, or their reversal. Person 1's consumer calls `notifications.notify` in the transaction that makes the change, so nobody is told before it is true. It also
-reads `moderation_decisions`, `moderation_cases` and `moderation_appeals` to check that an event matches a recorded decision. No event
-changed. `owner_of` answers for people, and for projects and versions that have been live, so nobody can test which drafts exist.
+**Announcing decisions:** Person 1's consumer announces decisions about people, projects and versions, and their reversal. It
+calls `notifications.notify` in the transaction that makes the change, so nobody is told before it is true. Person 4's
+`notifications` consumer announces the rest. Person 1's consumer also reads `moderation_decisions`, `moderation_cases` and
+`moderation_appeals`, to check that an event matches a recorded decision.
+
+`owner_of` answers for people, and for projects and versions that have been live, so nobody can test which drafts exist.
 Reviews by customers do not exist yet.
 
 ## Person 1 calls

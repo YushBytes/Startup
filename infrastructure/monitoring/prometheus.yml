@@ -4,6 +4,12 @@ global:
 
 rule_files: [alerts.yml]
 
+# Part of the deployment only. Locally there is none, and alerts show on Prometheus's own page.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 scrape_configs:
   - job_name: api
     static_configs:

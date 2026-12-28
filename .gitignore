@@ -15,3 +15,4 @@ backups/
 exports/
 .idea/
 .vscode/
+.deployment-test.*/

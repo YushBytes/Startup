@@ -26,11 +26,12 @@ Persons 1 and 4 are connected and tested together. These items belong to other o
 
 ## Person 3: artifacts and security
 
-- [ ] Report scans, and ask before every upload and download ([contract](../contracts/core-http.md), [rules](../p1/access.md)).
-- [ ] Publish the five `artifact-processing` events: upload, scan, build, download and compatibility check.
-- [ ] Expose the two `scanner_*` metrics in the [telemetry contract](../contracts/telemetry.md). The stale-scanner alert
-      stays silent until then.
-- [ ] Run scans and builds in a separate worker with its own timeout and isolation.
+- [x] Report scans, and ask before every upload and download ([contract](../contracts/core-http.md), [rules](../p1/access.md)).
+- [ ] Publish the five `artifact-processing` events: upload, scan, build, download and compatibility check. The build event is
+      tested, but never sent until there is an isolated machine ([list for Person 4](../p3/plans.md#a-sandbox)).
+- [x] Expose the two `scanner_*` metrics in the [telemetry contract](../contracts/telemetry.md). They need the artifact
+      service to be switched on.
+- [ ] Run scans and builds in a separate worker with its own timeout and isolation. Scans do. Builds wait for the machine.
 - [ ] Choose object storage and its retention, and review the [malicious upload runbook](../runbooks/malicious-upload.md).
 
 ## Repository administrator

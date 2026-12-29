@@ -1,0 +1,18 @@
+[project]
+name = "artifact-processing"
+version = "0.1.0"
+description = "Upload, inspection, security scan, SBOM, readiness and delivery of project files"
+requires-python = ">=3.13"
+dependencies = ["common-utils", "event-contracts", "httpx2>=2.18", "packaging>=24", "platform-ops", "uvicorn>=0.34"]
+
+[project.scripts]
+artifact-processing = "artifact_processing.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+common-utils = { workspace = true }
+event-contracts = { workspace = true }
+platform-ops = { workspace = true }

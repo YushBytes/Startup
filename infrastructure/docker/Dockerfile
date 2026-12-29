@@ -6,7 +6,7 @@ COPY packages ./packages
 RUN uv sync --locked --no-dev --no-editable --all-packages
 
 FROM python:3.13-slim-trixie
-RUN useradd --system --uid 10001 --no-create-home app
+RUN useradd --system --uid 10001 --no-create-home app && install -d -o app -m 700 /var/lib/artifacts
 WORKDIR /app
 COPY --from=build /app/.venv ./.venv
 COPY alembic.ini ./

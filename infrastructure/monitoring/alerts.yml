@@ -113,6 +113,13 @@ groups:
           summary: "{{ $labels.provider }} fails {{ $value | humanizePercentage }} of calls"
           runbook: docs/runbooks/provider-outage.md
 
+      - alert: StoredFileChanged
+        expr: increase(artifact_checksum_mismatches_total[1h]) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "A stored file is not the one that was uploaded. It was not sent"
+          runbook: docs/runbooks/malicious-upload.md
+
       - alert: ScannerStale
         expr: time() - scanner_database_updated_seconds > 2 * 86400
         labels: { severity: page }

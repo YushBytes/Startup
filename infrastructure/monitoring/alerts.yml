@@ -93,7 +93,7 @@ groups:
           summary: "{{ $labels.check }}: {{ $value }} violations"
           runbook: docs/runbooks/data-quality.md
 
-  # These stay silent until the AI service runs, and until Person 3 publishes the metrics named in docs/contracts/telemetry.md.
+  # These stay silent while the AI and artifact services are switched off.
   - name: other-owners
     rules:
       - alert: AiSpendHigh
@@ -118,6 +118,13 @@ groups:
         labels: { severity: page }
         annotations:
           summary: "A stored file is not the one that was uploaded. It was not sent"
+          runbook: docs/runbooks/malicious-upload.md
+
+      - alert: SandboxMachineLeftOver
+        expr: increase(sandbox_leftover_machines_total[1h]) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "A machine with uploaded code was running without a run"
           runbook: docs/runbooks/malicious-upload.md
 
       - alert: ScannerStale

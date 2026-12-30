@@ -140,6 +140,87 @@ services:
       timeout: 3s
       retries: 12
 
+  # Off until a file storage is approved (docs/p3/plans.md): until then the service refuses to start here. Then add
+  # COMPOSE_PROFILES=artifacts, or ai,artifacts for both, and the settings of the storage.
+  artifacts-role:
+    image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+    profiles: [artifacts]
+    entrypoint: ["sh", "-c", 'exec psql -h postgres -U startup -d startup -q -v password="$$ARTIFACTS_DATABASE_PASSWORD" -f /artifacts-role.sql']
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      ARTIFACTS_DATABASE_PASSWORD: ${ARTIFACTS_DATABASE_PASSWORD:-}
+    volumes: [./artifacts-role.sql:/artifacts-role.sql:ro]
+    networks: [inside]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  artifacts:
+    <<: *app
+    profiles: [artifacts]
+    command: ["uvicorn", "artifact_processing.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8002", "--no-access-log"]
+    environment: &artifacts-environment
+      - APP_ENV=${APP_ENV:?}
+      - DATABASE_URL=postgresql+psycopg://startup_artifacts:${ARTIFACTS_DATABASE_PASSWORD:-}@postgres:5432/startup
+      - CORE_API_URL=http://api:8000
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:?}
+      - AI_SERVICE_KEY=${AI_SERVICE_KEY:?}
+      - ARTIFACTS_SERVICE_KEY=${ARTIFACTS_SERVICE_KEY:?}
+      - ARTIFACTS_STORAGE_DIR=/var/lib/artifacts
+      - CLAMAV_HOST=clamav
+      - FORWARDED_ALLOW_IPS=172.30.77.10
+      - ARTIFACTS_STORAGE
+      - CORS_ORIGINS
+      - OSV_API_URL
+      - OPTIONAL_CHECKS
+      - RESCAN_DAYS
+      - COMPATIBILITY_SYSTEMS
+      - OTLP_ENDPOINT
+    volumes: [artifacts:/var/lib/artifacts]
+    depends_on:
+      artifacts-role: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8002/readyz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  artifact-worker:
+    <<: *app
+    profiles: [artifacts]
+    command: ["artifact-processing", "worker"]
+    stop_grace_period: 40s
+    environment: *artifacts-environment
+    volumes: [artifacts:/var/lib/artifacts]
+    networks: [inside, scanner]
+    mem_limit: 1g
+    pids_limit: 100
+    depends_on:
+      artifacts-role: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:9101/metrics', timeout=8)"]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+
+  # The same as in docker-compose.yml, where the reasons are. Needs about 1.5 GB of memory.
+  clamav:
+    image: clamav/clamav:1.4@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
+    profiles: [artifacts]
+    restart: unless-stopped
+    entrypoint: ["/sbin/tini", "--", "sh", "-c", "freshclam --foreground --stdout; exec /init"]
+    environment:
+      FRESHCLAM_CHECKS: 6
+    volumes:
+      - ../clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+      - clamav-data:/var/lib/clamav
+    tmpfs: [/tmp]
+    networks: [scanner]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    mem_limit: 3g
+    pids_limit: 200
+    security_opt: ["no-new-privileges:true"]
+
   prometheus:
     image: prom/prometheus:v3.1.0
     restart: unless-stopped
@@ -203,9 +284,13 @@ networks:
     ipam:
       config:
         - subnet: 172.30.77.0/24
+  # ClamAV opens hostile files, so it sees the worker and nothing else of ours.
+  scanner:
 
 volumes:
   postgres-data:
   prometheus-data:
   grafana-data:
+  artifacts:
+  clamav-data:
   acme:

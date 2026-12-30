@@ -1,6 +1,6 @@
 # ADR 1: Shared foundation
 
-Status: proposed by Person 4. Needs agreement from Persons 1, 2 and 3.
+Status: in use by all four modules.
 
 ## Decisions
 

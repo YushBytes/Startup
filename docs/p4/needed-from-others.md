@@ -1,13 +1,6 @@
 # What Person 4 needs from others
 
-Persons 1 and 4 are connected and tested together. These items belong to other owners, so they were not built here.
-
-## Everyone
-
-- [ ] Review the proposals: [events](../contracts/events.md), [ADR 1](../adr/0001-foundation.md), [ADR 2](../adr/0002-events-in-postgresql.md).
-- [ ] Add tables through the one Alembic history, using `common_utils.db.Base`.
-- [ ] Call `setup_logging`, `setup_tracing` and `common_utils.web.install(app)` in every service.
-- [ ] On `user.deletion_requested`, erase the person from your own tables and report `user.data_erased`.
+All four modules are connected. These items are still open.
 
 ## Person 1: core API
 
@@ -31,16 +24,24 @@ Persons 1 and 4 are connected and tested together. These items belong to other o
       tested, but never sent until there is an isolated machine ([list for Person 4](../p3/plans.md#a-sandbox)).
 - [x] Expose the two `scanner_*` metrics in the [telemetry contract](../contracts/telemetry.md). They need the artifact
       service to be switched on.
+- [ ] Write the storage adapter, once the storage is chosen. Until then the service cannot run in staging.
 - [ ] Run scans and builds in a separate worker with its own timeout and isolation. Scans do. Builds wait for the machine.
 - [ ] Choose object storage and its retention, and review the [malicious upload runbook](../runbooks/malicious-upload.md).
 
 ## Repository administrator
 
-- [ ] Protect `main`: require a pull request, one review, and the `check`, `security`, `stack` and `image` jobs.
+- [x] Protect `main`.
 - [ ] Decide whether the repository should be public. The engineering pack is marked "Internal".
 
 ## Founders
 
 - [ ] Choose a server and domain, an email provider, and who receives alerts. The [setup](../deployment.md) is ready for them.
+- [ ] Choose the file storage and its region, and whether a sandbox provider may see uploaded code ([decisions](../p3/plans.md#decisions)).
 - [ ] Choose the payment provider, commission, and refund and payout rules.
 - [ ] Confirm retention periods and the legal questions in the [data inventory](../data-inventory.md) with counsel.
+
+## Person 4: after those decisions
+
+- [ ] Deploy to a server, once there is one ([guide](../deployment.md)).
+- [ ] Set up isolated machines for builds, once the founders choose where ([list](../p3/plans.md#a-sandbox)).
+- [x] Everything else: the server setup also covers the AI and artifact services.

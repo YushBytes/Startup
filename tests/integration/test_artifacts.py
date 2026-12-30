@@ -426,7 +426,7 @@ def test_a_later_failed_scan_stops_downloads(world: World, shelf: Shelf, dev: Pe
 @pytest.mark.parametrize("damage", ["changed", "gone"])
 def test_a_damaged_file_is_never_sent(world: World, shelf: Shelf, dev: Person, damage: str) -> None:
     sale = Sale(world, shelf, dev)
-    stored = shelf.stored(sale.file)
+    stored = shelf.stored(sale.file, writable=True)
     if damage == "gone":
         stored.unlink()
     else:

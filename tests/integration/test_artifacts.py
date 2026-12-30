@@ -346,7 +346,9 @@ def test_a_report_that_was_not_sent_is_sent_later(world: World, shelf: Shelf, de
 def test_a_stored_file_that_changed_fails(world: World, shelf: Shelf, dev: Person) -> None:
     file = shelf.upload(dev, world.draft(dev), zipped(KIT))["artifact_id"]
     shelf.replace(file, zipped({"other": "x"}))
+    before = pipeline_module.MISMATCHES._value.get()
     shelf.work()
+    assert pipeline_module.MISMATCHES._value.get() == before + 1  # StoredFileChanged fires
     found = shelf.get(dev, file)
     assert (found["scan_state"], [c["name"] for c in found["checks"]]) == ("failed", ["integrity"])
 
@@ -434,7 +436,13 @@ def test_a_damaged_file_is_never_sent(world: World, shelf: Shelf, dev: Person, d
     reply = fetch(shelf, sale.buyer, sale.release)
     assert (reply.status_code, reply.json()["code"]) == (500, "file_damaged")
     assert world.events("artifact.downloaded") == []
-    assert "artifact_checksum_mismatches_total" in shelf.client.get("/metrics").text
+    metrics = shelf.client.get("/metrics").text
+    assert "artifact_checksum_mismatches_total" in metrics
+    # The alert ApiSlow leaves these two out by name.
+    rules = Path("infrastructure/monitoring/alerts.yml").read_text(encoding="utf-8")
+    for route in ("/api/v1/artifacts", "/api/v1/artifacts/releases/{release_id}/download"):
+        assert f'route="{route}"' in metrics
+        assert f'="{route}"' in rules
 
 
 # --- for the AI service -----------------------------------------------------------------------------------------------

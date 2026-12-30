@@ -40,6 +40,7 @@ from artifact_processing.storage import Storage, checksum
 
 log = logging.getLogger(__name__)
 
+MISMATCHES = Counter("artifact_checksum_mismatches_total", "Stored files that are not what was uploaded")
 RUNS = Counter("scanner_runs_total", "Runs of a scanner", ["scanner", "outcome"])
 
 MAX_ATTEMPTS = 5
@@ -334,6 +335,7 @@ def _integrity(file: IO[bytes], expected: str) -> Check:
     actual = checksum(file)
     found = []
     if actual != expected:
+        MISMATCHES.inc()
         message = "The stored file is not the one that was uploaded"
         found = [Finding(rule="checksum", severity="critical", message=message, subject="", blocking=True)]
     return finished("integrity", "SHA-256", "", found)

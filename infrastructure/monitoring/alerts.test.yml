@@ -13,7 +13,18 @@ tests:
       - { series: "database_up", values: "1x30" }
       - { series: "artifact_checksum_mismatches_total", values: "0x30" }
       - { series: "sandbox_leftover_machines_total", values: "0x30" }
+      # ClamAV restarts and does not answer for 10 minutes. Time starts at 0 here, so old is below 0.
+      - { series: 'scanner_database_updated_seconds{scanner="malware"}', values: "0x5 -200000x9 0x14" }
+      # Large files take long.
+      - { series: 'http_request_duration_seconds_bucket{method="POST",route="/api/v1/artifacts",le="1"}', values: "0x30" }
+      - { series: 'http_request_duration_seconds_bucket{method="POST",route="/api/v1/artifacts",le="5"}', values: "0+10x30" }
+      - { series: 'http_request_duration_seconds_bucket{method="POST",route="/api/v1/artifacts",le="+Inf"}', values: "0+10x30" }
+      - { series: 'http_request_duration_seconds_bucket{method="GET",route="/api/v1/artifacts/releases/{release_id}/download",le="1"}', values: "0x30" }
+      - { series: 'http_request_duration_seconds_bucket{method="GET",route="/api/v1/artifacts/releases/{release_id}/download",le="5"}', values: "0+10x30" }
+      - { series: 'http_request_duration_seconds_bucket{method="GET",route="/api/v1/artifacts/releases/{release_id}/download",le="+Inf"}', values: "0+10x30" }
     alert_rule_test:
+      - { eval_time: 14m, alertname: ScannerStale }
+      - { eval_time: 30m, alertname: ApiSlow }
       - { eval_time: 30m, alertname: ServiceDown }
       - { eval_time: 30m, alertname: AccessDeniedSpike }
       - { eval_time: 30m, alertname: ApiErrors }
@@ -34,11 +45,21 @@ tests:
       - { series: 'periodic_task_last_success_seconds{task="metrics"}', values: "0x300" }
       - { series: "artifact_checksum_mismatches_total", values: "0x10 1x20" }
       - { series: "sandbox_leftover_machines_total", values: "0x10 1x20" }
+      - { series: 'scanner_database_updated_seconds{scanner="malware"}', values: "-200000x30" }
+      - { series: 'http_request_duration_seconds_bucket{method="GET",route="/api/v1/artifacts",le="1"}', values: "0x30" }
+      - { series: 'http_request_duration_seconds_bucket{method="GET",route="/api/v1/artifacts",le="5"}', values: "0+10x30" }
+      - { series: 'http_request_duration_seconds_bucket{method="GET",route="/api/v1/artifacts",le="+Inf"}', values: "0+10x30" }
     promql_expr_test:
       - expr: count(ALERTS{alertname="ApiErrors", alertstate="firing"})
         eval_time: 30m
         exp_samples: [{ value: 1 }]
       - expr: count(ALERTS{alertname="AccessDeniedSpike", alertstate="firing"})
+        eval_time: 30m
+        exp_samples: [{ value: 1 }]
+      - expr: count(ALERTS{alertname="ScannerStale", alertstate="firing"})
+        eval_time: 30m
+        exp_samples: [{ value: 1 }]
+      - expr: count(ALERTS{alertname="ApiSlow", alertstate="firing", route="/api/v1/artifacts"})
         eval_time: 30m
         exp_samples: [{ value: 1 }]
     alert_rule_test:

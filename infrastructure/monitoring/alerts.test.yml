@@ -11,6 +11,7 @@ tests:
       - { series: 'event_queue_depth{consumer="c",status="dead"}', values: "0x30" }
       - { series: 'event_queue_oldest_seconds{consumer="c"}', values: "2x30" }
       - { series: "database_up", values: "1x30" }
+      - { series: "artifact_checksum_mismatches_total", values: "0x30" }
     alert_rule_test:
       - { eval_time: 30m, alertname: ServiceDown }
       - { eval_time: 30m, alertname: AccessDeniedSpike }
@@ -18,6 +19,8 @@ tests:
       - { eval_time: 30m, alertname: DeadDeliveries }
       - { eval_time: 30m, alertname: QueueBacklog }
       - { eval_time: 30m, alertname: DatabaseDown }
+      - { eval_time: 30m, alertname: StoredFileChanged }
+      - { eval_time: 30m, alertname: ScannerStale }
 
   - name: broken system alerts
     interval: 1m
@@ -27,6 +30,7 @@ tests:
       - { series: 'http_requests_total{status="403"}', values: "0+60x30" }
       - { series: 'event_queue_depth{consumer="c",status="dead"}', values: "0x10 3x20" }
       - { series: 'periodic_task_last_success_seconds{task="metrics"}', values: "0x300" }
+      - { series: "artifact_checksum_mismatches_total", values: "0x10 1x20" }
     promql_expr_test:
       - expr: count(ALERTS{alertname="ApiErrors", alertstate="firing"})
         eval_time: 30m
@@ -35,6 +39,13 @@ tests:
         eval_time: 30m
         exp_samples: [{ value: 1 }]
     alert_rule_test:
+      - eval_time: 30m
+        alertname: StoredFileChanged
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: A stored file is not the one that was uploaded. It was not sent
+              runbook: docs/runbooks/malicious-upload.md
       - eval_time: 30m
         alertname: DeadDeliveries
         exp_alerts:

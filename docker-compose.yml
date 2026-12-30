@@ -83,6 +83,69 @@ services:
       timeout: 3s
       retries: 12
 
+  # Off by default: docker compose --profile app --profile artifacts up -d --build --wait
+  artifacts:
+    <<: *app
+    profiles: [artifacts]
+    command: ["uvicorn", "artifact_processing.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8002", "--no-access-log"]
+    environment: &artifacts-environment
+      APP_ENV: local
+      CORE_API_URL: http://api:8000
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-startup}:${POSTGRES_PASSWORD:-startup-local-only}@postgres:5432/${POSTGRES_DB:-startup}
+      ARTIFACTS_STORAGE_DIR: /var/lib/artifacts
+      CLAMAV_HOST: clamav
+      # Sends names and versions of packages to osv.dev. Unset: files end as "error", unless OPTIONAL_CHECKS says otherwise.
+      OSV_API_URL: ${OSV_API_URL:-}
+      OPTIONAL_CHECKS: ${OPTIONAL_CHECKS:-[]}
+    ports:
+      - "127.0.0.1:${ARTIFACTS_PORT:-58002}:8002"
+    volumes: [artifacts:/var/lib/artifacts]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8002/readyz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  artifact-worker:
+    <<: *app
+    profiles: [artifacts]
+    command: ["artifact-processing", "worker"]
+    stop_grace_period: 40s
+    environment: *artifacts-environment
+    volumes: [artifacts:/var/lib/artifacts]
+    networks: [default, scanner]
+    mem_limit: 1g
+    pids_limit: 100
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:9101/metrics', timeout=8)"]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+
+  # Needs about 1.5 GB of memory, and some minutes at the first start to load its signatures.
+  clamav:
+    image: clamav/clamav:1.4@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
+    profiles: [artifacts]
+    # Updates before clamd starts. Together, clamd can load the old signatures and miss that they were replaced.
+    entrypoint: ["/sbin/tini", "--", "sh", "-c", "freshclam --foreground --stdout; exec /init"]
+    environment:
+      FRESHCLAM_CHECKS: 6  # a day
+    volumes:
+      - ./infrastructure/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+      - clamav-data:/var/lib/clamav
+    tmpfs: [/tmp]
+    # It opens hostile files, so it does not reach the database or the API. It starts as root and then changes its user.
+    networks: [scanner]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    mem_limit: 3g
+    pids_limit: 200
+    security_opt: ["no-new-privileges:true"]
+
   prometheus:
     image: prom/prometheus:v3.1.0
     profiles: [observability]
@@ -110,3 +173,8 @@ services:
 volumes:
   postgres-data:
   prometheus-data:
+  artifacts:
+  clamav-data:
+
+networks:
+  scanner:

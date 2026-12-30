@@ -23,3 +23,13 @@ scrape_configs:
       - names: [ai]
         type: A
         port: 8001
+  - job_name: artifacts
+    dns_sd_configs:
+      - names: [artifacts]
+        type: A
+        port: 8002
+  - job_name: artifact-worker
+    dns_sd_configs:
+      - names: [artifact-worker]
+        type: A
+        port: 9101

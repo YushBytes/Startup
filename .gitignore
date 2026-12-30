@@ -16,3 +16,6 @@ exports/
 .idea/
 .vscode/
 .deployment-test.*/
+
+# Uploaded files of a local run (ARTIFACTS_STORAGE_DIR)
+.artifacts/

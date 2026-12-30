@@ -13,7 +13,7 @@ Four people own four parts of one platform. This repository currently holds thre
 - **Person 4**: infrastructure, events, search, analytics, moderation operations, observability and governance
   ([handover](docs/p4/handover.md)).
 
-Person 3: start with [what you connect to](docs/contracts/core-http.md).
+Person 3: start with the [handover](docs/p3/handover.md).
 
 ## Set up
 
@@ -57,6 +57,7 @@ Tests create and drop their own `startup_test_*` databases. They do not touch yo
 | `packages/core-api` | Accounts, sign-in, roles, and the process that serves every route |
 | `packages/platform-ops` | Events worker, search, moderation, notifications, analytics, governance |
 | `packages/ai-intelligence` | The AI service: suggestions, compatibility, answers from documentation |
+| `packages/artifact-processing` | The artifact service: uploads, security scans, facts about files, downloads |
 | `infrastructure`, `scripts` | Image, monitoring, backups |
 | `migrations` | One Alembic history for the whole platform |
 | `docs/contracts` | What the four modules expect from each other |

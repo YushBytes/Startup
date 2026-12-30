@@ -1,5 +1,6 @@
 from ai_intelligence import models as ai_models  # noqa: F401
 from alembic import context
+from artifact_processing import models as artifact_models  # noqa: F401
 from common_utils.config import get_settings
 from common_utils.db import Base, make_engine
 

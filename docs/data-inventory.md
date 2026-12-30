@@ -1,6 +1,6 @@
 # Data inventory
 
-What Person 4's and Person 1's modules store. Retention periods are proposals: **the founders must confirm them with qualified
+What the modules store. Retention periods are proposals: **the founders must confirm them with qualified
 counsel**, along with the points at the end. A test fails if a table is missing here or a period differs from the code.
 
 | Table | Class | Contents and purpose | Kept |
@@ -55,10 +55,16 @@ counsel**, along with the points at the end. A test fails if a table is missing 
 | `ai_calls` | Internal | Cost, duration and outcome of AI requests, without their content | 90 days |
 | `rag_chunks` | Internal | Pieces of published project pages and their embeddings | Until the project is no longer public |
 | `ai_evaluations` | Internal | Scores of AI evaluation runs on synthetic data | Not deleted |
+| `artifacts` | Confidential | Uploaded files: name, size, checksum, state of the scan; not the content and not who uploaded it | Not deleted: customers keep what they bought |
+| `artifact_checks` | Confidential | What each security check found: rule, path and line, never the secret itself | Not deleted, as evidence of what was known when |
+| `sandbox_runs` | Confidential | Attempts to build a file: recipe, image, limits, result and the end of the output | Not deleted, as evidence of what was tested |
 | `project_collaborators` | Confidential | Who works on a project, and their role | Until removed or erasure |
 | `project_invitations` | Confidential | Open invitations | Until answered or withdrawn; expired ones until the next invitation for the project, or erasure |
 
-Never stored: readable passwords or session tokens, card data, source code, device fingerprints, or readable IP
+**Files:** the artifact service keeps uploaded source code, and facts and texts taken from it, in its private storage (`ARTIFACTS_STORAGE_DIR`),
+as long as the row in `artifacts`. Class: confidential.
+
+Never stored in the database: readable passwords or session tokens, card data, source code, device fingerprints, or readable IP
 addresses (see `rate_limits`). Email addresses are in `users`, and in `user_tokens` while a change waits for its link; Person 4's module reads them when sending. The one exception is the contact a takedown claimant provides.
 
 ## Rights and holds

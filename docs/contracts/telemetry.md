@@ -1,6 +1,6 @@
 # Telemetry contract
 
-Status: **proposed by Person 4, in use by Person 2, awaiting review by Person 3.**
+Status: **in use by all modules.**
 
 Call `setup_logging` and `setup_tracing` at start-up, and `common_utils.web.install(app)` on every FastAPI app. That gives
 JSON logs with secrets scrubbed, a correlation ID on every request, request metrics, tracing and the shared error format.

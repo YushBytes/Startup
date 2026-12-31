@@ -8,7 +8,7 @@ work=$(mktemp -d ./.deployment-test.XXXXXX)
 export COMPOSE_NAME=startup-deployment-test
 # Git Bash on Windows would rewrite the paths meant for containers.
 docker() { MSYS_NO_PATHCONV=1 command docker "$@"; }
-compose() { docker compose -f infrastructure/deployment/compose.yml --env-file "$work/env" "$@"; }
+compose() { docker compose -f infrastructure/deployment/compose.yml -f "$work/test.yml" --env-file "$work/env" "$@"; }
 cleanup() {
   status=$?
   [[ $status == 0 ]] || compose logs --tail 30 2>&1 | tail -120 || true
@@ -34,7 +34,15 @@ HTTP_PORT=127.0.0.1:58080
 HTTPS_PORT=127.0.0.1:58443
 GRAFANA_PORT=58300
 ENV
-compose up -d --wait --quiet-pull >/dev/null 2>&1 || fail "the system did not start"
+# The artifact service refuses its development storage in staging, and no other exists yet. So here it runs as local.
+cat >"$work/test.yml" <<YML
+services:
+  artifacts: { environment: [APP_ENV=local] }
+  artifact-worker: { environment: [APP_ENV=local] }
+YML
+export COMPOSE_PROFILES=artifacts
+# ClamAV would load signatures for minutes. No file is scanned here.
+compose up -d --wait --quiet-pull --scale clamav=0 >/dev/null 2>&1 || fail "the system did not start"
 echo "ok  started with staging settings and fresh secrets"
 
 site=https://localhost:58443
@@ -47,7 +55,7 @@ expect 308 http://localhost:58080/readyz
 echo "ok  answers over HTTPS and redirects HTTP"
 
 for path in /metrics /api/v1/internal/downloads /api/v1/%69nternal/downloads //api/v1/internal/downloads \
-  /api/v1/me/../internal/downloads; do
+  /api/v1/me/../internal/downloads /api/v1/artifacts/../internal/artifacts/x/extract; do
   expect 404 --path-as-is -X POST "$site$path"
   answer=$(curl --silent --cacert "$work/fullchain.pem" --path-as-is -X POST "$site$path")
   [[ $answer != *correlation_id* ]] || fail "$path reached the API"
@@ -56,6 +64,10 @@ echo "ok  internal routes and metrics are closed to the internet"
 
 head -c 2000000 /dev/zero >"$work/large"
 expect 413 --data-binary "@$work/large" "$site/api/v1/reports"
+# Refused by the artifact service, not by the proxy: it has its own size limit and asks who is there first.
+answer=$(curl --silent --cacert "$work/fullchain.pem" --data-binary "@$work/large" "$site/api/v1/artifacts?project_id=$(printf '0%.0s' {1..8})-0000-4000-8000-000000000000&filename=a.zip")
+[[ $answer == *unauthenticated* ]] || fail "an upload did not reach the artifact service: $answer"
+echo "ok  uploads reach the artifact service, which asks for a sign-in"
 codes=$(seq 60 | xargs -P 20 -I{} curl --silent --cacert "$work/fullchain.pem" --output /dev/null \
   --write-out '%{http_code}\n' -X POST -H 'Content-Type: application/json' -d '{"events": []}' \
   "$site/api/v1/analytics/events")
@@ -71,6 +83,17 @@ known=$(compose exec -T api env)
 [[ $known == *APP_ENV=staging* ]] || fail "could not read the API's settings"
 [[ $known != *"$(sed -n 's/^POSTGRES_PASSWORD=//p' "$work/env")"* ]] || fail "the API knows the owner's password"
 echo "ok  the application cannot switch off the audit log's protection"
+
+password=$(sed -n 's/^ARTIFACTS_DATABASE_PASSWORD=//p' "$work/env")
+files_sql() { compose exec -T -e PGPASSWORD="$password" postgres psql -h 127.0.0.1 -U startup_artifacts -d startup "$@"; }
+[[ $(files_sql -Atc "SELECT count(*) FROM artifacts") == 0* ]] || fail "the artifact service cannot read its table"
+for table in users orders audit_log; do
+  refusal=$(files_sql -c "SELECT * FROM $table" 2>&1 || true)
+  [[ $refusal == *"permission denied"* ]] || fail "the artifact service can read $table"
+done
+errors=$(compose logs artifacts artifact-worker 2>&1)
+[[ $errors != *"permission denied"* ]] || fail "the artifact service misses a right"
+echo "ok  the artifact service works, and cannot read accounts, orders or the audit log"
 
 docker run --detach --name startup-deployment-test-mail --network startup-deployment-test_inside --network-alias mail \
   "$image" python -c '

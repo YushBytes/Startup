@@ -1,6 +1,6 @@
 # HTTP contract
 
-Status: **proposed by Person 4, awaiting review by Person 1.** The full schemas are on `/docs` of a running API. A test
+Status: **in use.** The core API serves these routes. The full schemas are on `/docs` of a running API. A test
 fails if this table and the code disagree.
 
 - `CorePlatform.authenticate` identifies the caller. "Moderator" includes administrators.

@@ -21,7 +21,12 @@ groups:
           runbook: docs/runbooks/deployment-failure.md
 
       - alert: ApiSlow
-        expr: histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[10m]))) > 1
+        # Without uploads and downloads of files: their time depends on the size and the customer's connection.
+        expr: >
+          histogram_quantile(0.95, sum by (le, route) (
+            rate(http_request_duration_seconds_bucket{route!="/api/v1/artifacts/releases/{release_id}/download"}[10m])
+            unless rate(http_request_duration_seconds_bucket{method="POST", route="/api/v1/artifacts"}[10m])
+          )) > 1
         for: 10m
         labels: { severity: ticket }
         annotations:
@@ -93,7 +98,7 @@ groups:
           summary: "{{ $labels.check }}: {{ $value }} violations"
           runbook: docs/runbooks/data-quality.md
 
-  # These stay silent until the AI service runs, and until Person 3 publishes the metrics named in docs/contracts/telemetry.md.
+  # These stay silent while the AI and artifact services are switched off.
   - name: other-owners
     rules:
       - alert: AiSpendHigh
@@ -120,8 +125,16 @@ groups:
           summary: "A stored file is not the one that was uploaded. It was not sent"
           runbook: docs/runbooks/malicious-upload.md
 
+      - alert: SandboxMachineLeftOver
+        expr: increase(sandbox_leftover_machines_total[1h]) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "A machine with uploaded code was running without a run"
+          runbook: docs/runbooks/malicious-upload.md
+
       - alert: ScannerStale
         expr: time() - scanner_database_updated_seconds > 2 * 86400
+        for: 15m  # ClamAV does not answer while it loads its signatures after a restart.
         labels: { severity: page }
         annotations:
           summary: "{{ $labels.scanner }} uses signatures that are {{ $value | humanizeDuration }} old"

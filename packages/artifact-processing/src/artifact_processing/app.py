@@ -25,7 +25,6 @@ from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, Respons
 from fastapi.responses import StreamingResponse
 from platform_ops import outbox
 from platform_ops.periodic import Task
-from prometheus_client import Counter
 from prometheus_client.core import GaugeMetricFamily
 from prometheus_client.registry import Collector
 from pydantic import BaseModel, ConfigDict, Field
@@ -47,7 +46,7 @@ from artifact_processing.execution import Execution
 from artifact_processing.facts import Facts, File
 from artifact_processing.facts import load as load_facts
 from artifact_processing.models import Artifact
-from artifact_processing.pipeline import Pipeline, load_checks
+from artifact_processing.pipeline import MISMATCHES, Pipeline, load_checks
 from artifact_processing.sandbox import ACTIVE, ExecutionAdapter, RunView
 from artifact_processing.scanners import ClamAV, MalwareScanner, Osv, ScannerError
 from artifact_processing.settings import ArtifactSettings, get_settings
@@ -56,8 +55,6 @@ from artifact_processing.storage import CHUNK, Key, LocalStorage, Storage, check
 log = logging.getLogger(__name__)
 
 MAX_JSON = 64 * 1024
-
-MISMATCHES = Counter("artifact_checksum_mismatches_total", "Stored files that are not what was uploaded")
 
 
 @dataclass

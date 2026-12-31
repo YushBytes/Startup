@@ -1,6 +1,6 @@
 # ADR 2: PostgreSQL carries events and jobs; no Redis yet
 
-Status: proposed by Person 4. Needs agreement from Persons 1, 2 and 3.
+Status: in use by all four modules.
 
 ## Context
 

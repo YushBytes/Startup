@@ -12,8 +12,9 @@ locally: `docker compose --profile app --profile observability up -d --build --w
 
 ## What runs
 
-One image with three roles: the API (default command), `platform-ops worker`, and `alembic upgrade head`. Run at least one
-worker. More workers share the load safely.
+One image with several roles: the API (default command), `platform-ops worker`, and `alembic upgrade head`. Run at least one
+worker. More workers share the load safely. Two services are off until they are switched on: AI (`COMPOSE_PROFILES=ai`) and
+files (`COMPOSE_PROFILES=artifacts`).
 
 ## Environments
 
@@ -61,6 +62,24 @@ This covers tables that the same owner makes later. For a database that already 
 `ALL TABLES IN SCHEMA public` and `ALL SEQUENCES IN SCHEMA public`. A backup does not contain the role: create it before you restore.
 `uv run python -m tests.walkthrough IMAGE` runs the whole flow this way.
 
+## The artifact service
+
+It has its own database role, `startup_artifacts`, because it reads hostile files. The role reaches only its own tables and the event
+tables. [`artifacts-role.sql`](../infrastructure/deployment/artifacts-role.sql) creates it after each migration. It can still write
+events, so a break-in could send false ones.
+
+**It refuses to start in staging and production until a file storage is chosen and Person 3 has written its adapter**
+([plans](p3/plans.md#b-storage)). Then:
+
+1. Set `COMPOSE_PROFILES=artifacts` (or `ai,artifacts`), `ARTIFACTS_STORAGE` and the settings of that storage. Pass the new names on in
+   `compose.yml`.
+2. Set `OSV_API_URL=https://api.osv.dev`, or `OPTIONAL_CHECKS='["vulnerabilities"]'` if the founders decide against it.
+3. With the AI service, set `ARTIFACTS_API_URL=http://artifacts:8002`.
+4. Plan 2 GB of memory more for ClamAV. Its first start takes some minutes.
+5. Back up the stored files together with the database.
+
+Builds of uploaded code need isolated machines, which do not exist yet ([list](p3/plans.md#a-sandbox)). Never run them on this server.
+
 ## Set up a server
 
 1. Point the domain at the server, install Docker, and clone the repository.
@@ -77,18 +96,17 @@ This covers tables that the same owner makes later. For a database that already 
 7. Send a test alert: `exec alertmanager amtool --alertmanager.url=http://localhost:9093 alert add Test severity=page`.
 
 It already covers TLS, size and rate limits, private `/metrics` and `/api/v1/internal/`, the second database role,
-`FORWARDED_ALLOW_IPS`, and alerts by email. Services of Persons 2 and 3 on the same server join the `inside` network and call
-`http://api:8000`. Open Grafana through a tunnel: `ssh -L 53000:127.0.0.1:53000 SERVER`.
+`FORWARDED_ALLOW_IPS`, and alerts by email. Open Grafana through a tunnel: `ssh -L 53000:127.0.0.1:53000 SERVER`.
 
 `bash scripts/test-deployment.sh IMAGE` tries all of this on your computer.
 
 ## Another kind of host must provide
 
 - PostgreSQL 17 with `pgvector` and `pg_trgm`, encrypted storage, and daily backups kept apart from the database.
-- TLS, request size limits (1 MB is plenty: files do not go through this API) and rate limits in front of the API. `POST /api/v1/analytics/events` accepts anonymous callers,
+- TLS, request size limits (1 MB, and 200 MB below `/api/v1/artifacts`, sent on without buffering) and rate limits in front of the API. `POST /api/v1/analytics/events` accepts anonymous callers,
   so it needs a limit per address. The API limits `/api/v1/auth/` itself.
 - `/api/v1/internal/` must not be reachable from the internet.
-- **`/metrics` must not be reachable from the internet**, nor the worker's port 9100.
+- **`/metrics` must not be reachable from the internet**, nor the workers' ports 9100 and 9101.
 
 ## Release
 

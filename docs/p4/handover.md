@@ -1,7 +1,7 @@
 # Person 4 handover
 
-State of the module after its eight planned phases and the connection to Person 1's core API. "Proposed" means built and tested
-here, but not yet agreed with Persons 2 and 3. Nothing has run in staging or production.
+State of the module after its eight planned phases and the connection to the other three modules. Nothing has run in staging or
+production.
 
 ## Modules
 
@@ -18,7 +18,7 @@ here, but not yet agreed with Persons 2 and 3. Nothing has run in staging or pro
 - Events: [catalogue and rules](../contracts/events.md). 22 types, version 1.
 - HTTP: [24 routes with their schemas and access rules](../contracts/http.md). Errors are `application/problem+json`.
 - From Person 1, connected: [the `CorePlatform` adapter](../contracts/core-platform.md).
-- From Persons 2 and 3: [metric names](../contracts/telemetry.md).
+- From Persons 2 and 3, connected: [metric names](../contracts/telemetry.md).
 - Operator commands: `uv run platform-ops --help`.
 
 ## Database

@@ -3,7 +3,7 @@ name = "artifact-processing"
 version = "0.1.0"
 description = "Upload, inspection, security scan, SBOM, readiness and delivery of project files"
 requires-python = ">=3.13"
-dependencies = ["common-utils", "event-contracts", "httpx2>=2.18", "packaging>=24", "platform-ops", "uvicorn>=0.34"]
+dependencies = ["common-utils", "event-contracts", "httpx2>=2.18.4", "packaging>=24", "platform-ops", "uvicorn>=0.34"]
 
 [project.scripts]
 artifact-processing = "artifact_processing.cli:main"

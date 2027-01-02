@@ -7,7 +7,7 @@ dependencies = [
     "common-utils",
     "cryptography>=44",
     "event-contracts",
-    "httpx2>=2.18",
+    "httpx2>=2.18.4",
     "platform-ops",
     "pydantic[email]>=2.10",
     "pyotp>=2.12",

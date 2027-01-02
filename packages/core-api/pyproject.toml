@@ -9,7 +9,7 @@ dependencies = [
     "event-contracts",
     "httpx2>=2.18",
     "platform-ops",
-    "pydantic[email]>=2.10",
+    "pydantic[email]>=2.14.4",
     "pyotp>=2.12",
 ]
 
